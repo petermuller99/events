@@ -20,10 +20,8 @@ describe('token config', () => {
   it('lists tokens before the native coin', () => {
     expect(listAssets('mainnet', 'bsc').map((a) => a.symbol)).toEqual(['USDT', 'BNB']);
     expect(listAssets('mainnet', 'bitcoin').map((a) => a.symbol)).toEqual(['BTC']);
-    expect(listAssets('mainnet', 'solana').map((a) => a.symbol)).toEqual(['USDC', 'USDT', 'SOL']);
+    expect(listAssets('mainnet', 'solana').map((a) => a.symbol)).toEqual(['USDT', 'SOL']);
     expect(listAssets('mainnet', 'ethereum').map((a) => a.symbol)).toEqual(['USDT', 'ETH']);
-    expect(listAssets('mainnet', 'core').map((a) => a.symbol)).toEqual(['CORE']);
-    expect(listAssets('testnet', 'core').map((a) => a.symbol)).toEqual(['tCORE2']);
     expect(listAssets('mainnet', 'cronos').map((a) => a.symbol)).toEqual(['CRO']);
     expect(listAssets('mainnet', 'sui').map((a) => a.symbol)).toEqual(['SUI']);
   });
@@ -34,10 +32,6 @@ describe('token config', () => {
     expect(CHAINS.mainnet.sui).toMatchObject({ kind: 'sui', nativeSymbol: 'SUI', nativeDecimals: 9 });
   });
 
-  it('configures Core as an EVM network with its own chain ids', () => {
-    expect(CHAINS.mainnet.core).toMatchObject({ kind: 'evm', chainId: 1116, nativeDecimals: 18 });
-    expect(CHAINS.testnet.core).toMatchObject({ kind: 'evm', chainId: 1114 });
-  });
 });
 
 describe('validateRecipient', () => {
@@ -47,7 +41,6 @@ describe('validateRecipient', () => {
   it('accepts valid addresses for each chain', () => {
     expect(validateRecipient('ethereum', evmAddr)).toBeNull();
     expect(validateRecipient('bsc', evmAddr.toLowerCase())).toBeNull();
-    expect(validateRecipient('core', evmAddr)).toBeNull();
     expect(validateRecipient('cronos', evmAddr)).toBeNull();
   });
 
@@ -93,11 +86,11 @@ describe('validateRecipient', () => {
     expect(validateRecipient('sui', sui)).toBeNull();
     expect(validateRecipient('sui', sui.toUpperCase().replace('0X', '0x'))).toBeNull();
     expect(normalizeRecipient('sui', ` ${sui.toUpperCase().replace('0X', '0x')} `)).toBe(sui);
-    expect(validateRecipient('sui', evmAddr)).toMatch(/Ethereum\/BNB\/Core\/Cronos/);
+    expect(validateRecipient('sui', evmAddr)).toMatch(/Ethereum\/BNB\/Cronos/);
     expect(validateRecipient('sui', sui.slice(0, -2))).toMatch(/Not a valid Sui address/);
     expect(validateRecipient('sui', '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM')).toMatch(/Solana address/);
     expect(validateRecipient('sui', sui, sui)).toMatch(/own address/);
-    for (const chain of ['ethereum', 'bsc', 'core', 'cronos', 'solana'] as const) {
+    for (const chain of ['ethereum', 'bsc', 'cronos', 'solana'] as const) {
       expect(validateRecipient(chain, sui)).toMatch(/Sui address/);
     }
   });

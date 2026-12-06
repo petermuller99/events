@@ -63,6 +63,8 @@ export default function Send() {
   );
   const [to, setTo] = useState('');
   const [amountText, setAmountText] = useState('');
+  /** "Max": send as much as possible; the exact amount is worked out with the fee on review. */
+  const [maxMode, setMaxMode] = useState(false);
   const [loaded, setLoaded] = useState<{ key: string; data: ChainBalances } | null>(null);
   const [step, setStep] = useState<Step>('form');
   const [busy, setBusy] = useState(false);
@@ -136,6 +138,7 @@ export default function Send() {
   const selectChain = (next: ChainId) => {
     setChainId(next);
     setAssetId(listAssets(mode, next)[0].id);
+    setMaxMode(false);
     setError(null);
   };
 
@@ -151,21 +154,29 @@ export default function Send() {
     if (validateRecipient(chainId, to, ownAddress, mode)) return;
     let amount: bigint;
     try {
-      amount = typedAmount();
-      if (amount <= 0n) throw new Error('Enter an amount');
+      amount = maxMode ? (balance ?? 0n) : typedAmount();
+      if (!maxMode && amount <= 0n) throw new Error('Enter an amount');
     } catch (e) {
       setError(errorMessage(e));
       return;
     }
-    if (balance != null && amount > balance) {
+    if (!maxMode && balance != null && amount > balance) {
       setError(`You only have ${formatAmount(balance, asset.decimals)} ${asset.symbol}`);
       return;
     }
-    const req: TransferRequest = { asset, to: normalizeRecipient(chainId, to), amount, ...(isBitcoin ? { speed } : {}) };
+    const req: TransferRequest = {
+      asset,
+      to: normalizeRecipient(chainId, to),
+      amount,
+      ...(isBitcoin ? { speed } : {}),
+      ...(maxMode ? { max: true } : {}),
+    };
     setBusy(true);
     try {
-      setQuote(await quoteTransfer(mode, keys, req));
-      setRequest(req);
+      const q = await quoteTransfer(mode, keys, req);
+      setQuote(q);
+      // For Max, the quote worked out the exact amount with its fee: that's what gets sent.
+      setRequest(maxMode && q.amount != null ? { ...req, amount: q.amount } : req);
       setStep('review');
     } catch (e) {
       setError(errorMessage(e));
@@ -301,6 +312,7 @@ export default function Send() {
           value={asset.id}
           onChange={(id) => {
             setAssetId(id);
+            setMaxMode(false);
             setError(null);
           }}
           options={assets.map((a) => ({ value: a.id, label: a.found ? `${a.symbol} (found)` : a.contract ? a.symbol : `${a.symbol} (fee coin)` }))}
@@ -323,8 +335,9 @@ export default function Send() {
       <View style={st.amountCard}>
         <TextInput
           // Stablecoins show as dollars: the "$" is part of the text, stripped again on input.
-          value={dollarEntry && amountText ? `$${amountText}` : amountText}
+          value={maxMode ? 'Max' : dollarEntry && amountText ? `$${amountText}` : amountText}
           onChangeText={(t) => {
+            setMaxMode(false);
             setAmountText(t.replace(/[^0-9.,]/g, ''));
             setError(null);
           }}
@@ -349,24 +362,38 @@ export default function Send() {
               : balances?.error ?? '…'}
         </Text>
       </View>
-      {/* Max only for tokens: for the native coin the fee has to come out of it too. */}
-      {asset.contract ? (
-        <View style={st.quick}>
-          {(stable ? ['1', '5', '10'] : []).map((v) => (
-            <Pressable key={v} style={st.quickButton} onPress={() => setAmountText(v)} accessibilityRole="button">
-              <Text style={st.quickText}>${v}</Text>
-            </Pressable>
-          ))}
-          {balance ? (
-            <Pressable
-              style={st.quickButton}
-              onPress={() => setAmountText(toInputAmount(balance, asset.decimals))}
-              accessibilityRole="button"
-            >
-              <Text style={st.quickText}>Max</Text>
-            </Pressable>
-          ) : null}
-        </View>
+      {/* Max for every coin: for a network's own coin the fee is taken off on review. */}
+      <View style={st.quick}>
+        {(stable ? ['1', '5', '10'] : []).map((v) => (
+          <Pressable
+            key={v}
+            style={st.quickButton}
+            onPress={() => {
+              setMaxMode(false);
+              setAmountText(v);
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={st.quickText}>${v}</Text>
+          </Pressable>
+        ))}
+        {balance ? (
+          <Pressable
+            style={[st.quickButton, maxMode && st.quickOn]}
+            onPress={() => {
+              setMaxMode(true);
+              setAmountText(asset.contract ? toInputAmount(balance, asset.decimals) : '');
+              setError(null);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: maxMode }}
+          >
+            <Text style={[st.quickText, maxMode && { color: '#fff' }]}>Max</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {maxMode && !asset.contract ? (
+        <Body muted>Max sends everything except the network fee. You’ll see the exact amount before you confirm.</Body>
       ) : null}
       {asset.contract ? (
         <Body muted>
@@ -401,7 +428,7 @@ export default function Send() {
         </>
       ) : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
-      <Button title="Review" onPress={review} loading={busy} disabled={!to || !amountText} />
+      <Button title="Review" onPress={review} loading={busy} disabled={!to || (!amountText && !maxMode)} />
     </Screen>
   );
 }
@@ -412,7 +439,7 @@ const SPEEDS: Record<BitcoinSpeed, { title: string; time: string }> = {
   fast: { title: 'Fast', time: '~10 min' },
 };
 
-const SHORT_NAMES: Record<ChainId, string> = { bitcoin: 'Bitcoin', ethereum: 'Ethereum', bsc: 'BNB Chain', core: 'Core', cronos: 'Cronos', solana: 'Solana', sui: 'Sui' };
+const SHORT_NAMES: Record<ChainId, string> = { bitcoin: 'Bitcoin', ethereum: 'Ethereum', bsc: 'BNB Chain', cronos: 'Cronos', solana: 'Solana', sui: 'Sui' };
 
 const st = StyleSheet.create({
   label: { fontSize: 15, fontWeight: '600', marginBottom: -6 },
@@ -437,6 +464,7 @@ const st = StyleSheet.create({
   quick: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
   quickButton: { backgroundColor: colors.skyLight, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 8 },
   quickText: { fontSize: 15, fontWeight: '600', color: colors.skyDark },
+  quickOn: { backgroundColor: colors.skyDark },
   speeds: { flexDirection: 'row', gap: 8 },
   speed: {
     flex: 1,

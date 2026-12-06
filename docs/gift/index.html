@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Send pocket money 🎁 · Pearl Wallet</title>
-<meta name="description" content="Send digital dollars (USDC or USDT) straight to a child's Pearl Wallet.">
+<meta name="description" content="Send digital dollars (USDT) straight to a child's Pearl Wallet.">
 <meta property="og:title" content="Send pocket money 🎁">
 <meta property="og:description" content="Send digital dollars straight to a child's Pearl Wallet, from any wallet or exchange.">
 <meta name="robots" content="noindex">
@@ -103,7 +103,7 @@
   if (!okSol && !okEvm) { document.getElementById('bad').hidden = false; return; }
 
   var nets = [
-    { id: 'sol', ok: okSol, address: sol, coin: 'USDC', network: 'Solana', fee: 'Fee under 1¢', tag: ['best', 'Best'], color: '#2775CA', mark: '$' },
+    { id: 'sol', ok: okSol, address: sol, coin: 'USDT', network: 'Solana', fee: 'Fee under 1¢', tag: ['best', 'Best'], color: '#26A17B', mark: '₮' },
     { id: 'bsc', ok: okEvm, address: evm, coin: 'USDT', network: 'BNB Smart Chain (BEP-20)', fee: 'Fee about 5¢', color: '#26A17B', mark: '₮' },
     { id: 'eth', ok: okEvm, address: evm, coin: 'USDT', network: 'Ethereum (ERC-20)', fee: 'Fee can be $1 or more', tag: ['pricey', 'Pricey'], color: '#26A17B', mark: '₮' },
   ].filter(function (n) { return n.ok; });

@@ -198,6 +198,34 @@ export function planTransfer(
   return plan;
 }
 
+/**
+ * vbytes of a payment spending `inputs` native SegWit coins to one output, sized for the
+ * largest common output (Taproot/P2WSH, 43 vB) so the fee is never too small.
+ */
+export function sweepVbytes(inputs: number): number {
+  return 11 + 68 * inputs + 43;
+}
+
+/**
+ * "Send everything": spends every coin to `to` with no change, minus the fee for that
+ * payment. Checked again by signPlan like any other plan.
+ */
+export function planSweep(key: BitcoinKey, mode: NetworkMode, utxos: Utxo[], to: string, feeRate: number): BitcoinPlan {
+  if (!Number.isInteger(feeRate) || feeRate < 1 || feeRate > MAX_FEE_RATE) throw new Error('Unusual Bitcoin fee rate');
+  if (!utxos.length) throw new Error('No bitcoin to send');
+  const total = utxos.reduce((sum, u) => sum + BigInt(u.value), 0n);
+  const fee = BigInt(sweepVbytes(utxos.length) * feeRate);
+  const amount = total - fee;
+  if (amount < 546n) throw new Error('Not enough bitcoin to cover the network fee');
+  // Validates the address for this network (throws on a wrong one).
+  btc.OutScript.encode(btc.Address(network(mode)).decode(to));
+  return {
+    inputs: utxos.map((u) => ({ txid: u.txid, index: u.vout, amount: String(u.value) })),
+    outputs: [{ address: to, amount: amount.toString() }],
+    fee: fee.toString(),
+  };
+}
+
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }

@@ -92,13 +92,13 @@ describe('describeOutcome', () => {
 });
 
 describe('Solana transaction parsing', () => {
-  const solana = getChain('testnet', 'solana');
-  const USDC = solana.tokens[0].address;
+  const solana = getChain('mainnet', 'solana');
+  const USDT = solana.tokens[0].address;
   const ME = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
   const FRIEND = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
-  const tb = (owner: string, amount: string) => ({ accountIndex: 1, mint: USDC, owner, uiTokenAmount: { amount, decimals: 6 } });
+  const tb = (owner: string, amount: string) => ({ accountIndex: 1, mint: USDT, owner, uiTokenAmount: { amount, decimals: 6 } });
 
-  it('reads incoming USDC from token balance changes', () => {
+  it('reads incoming USDT from token balance changes', () => {
     const [item] = fromSolanaTx(solana, ME, 'sig1', {
       blockTime: 1_700_000_000,
       meta: {
@@ -108,10 +108,10 @@ describe('Solana transaction parsing', () => {
       },
       transaction: { signatures: ['sig1'], message: { accountKeys: [FRIEND, ME] } },
     });
-    expect(item).toMatchObject({ direction: 'in', symbol: 'USDC', amount: '5000000', counterparty: FRIEND, timestamp: 1_700_000_000_000 });
+    expect(item).toMatchObject({ direction: 'in', symbol: 'USDT', amount: '5000000', counterparty: FRIEND, timestamp: 1_700_000_000_000 });
   });
 
-  it('shows a USDC send with account setup as the USDC send only', () => {
+  it('shows a USDT send with account setup as the USDT send only', () => {
     const items = fromSolanaTx(solana, ME, 'sig2', {
       blockTime: 1,
       meta: {
@@ -121,7 +121,7 @@ describe('Solana transaction parsing', () => {
       },
       transaction: { signatures: ['sig2'], message: { accountKeys: [{ pubkey: ME, signer: true }, { pubkey: FRIEND }] } },
     });
-    expect(items.map((i) => [i.direction, i.symbol, i.amount, i.counterparty])).toEqual([['out', 'USDC', '5000000', FRIEND]]);
+    expect(items.map((i) => [i.direction, i.symbol, i.amount, i.counterparty])).toEqual([['out', 'USDT', '5000000', FRIEND]]);
   });
 
   it('reads SOL sent, leaving out the fee, and ignores failed transactions', () => {

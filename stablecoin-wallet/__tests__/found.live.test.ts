@@ -14,7 +14,7 @@ live('found coins (live)', () => {
     const counts = Object.fromEntries(Object.entries(list).map(([k, v]) => [k, Object.keys(v ?? {}).length]));
     console.log('Listed tokens per network:', JSON.stringify(counts));
     for (const chain of ['ethereum', 'bsc', 'solana'] as const) expect(counts[chain]).toBeGreaterThan(100);
-    expect(counts.core ?? 0).toBeGreaterThan(0);
+    expect(counts.cronos ?? 0).toBeGreaterThan(0);
   });
 
   it('CoinGecko answers market data by id', async () => {
@@ -24,7 +24,7 @@ live('found coins (live)', () => {
     expect(Object.keys(m).length).toBeGreaterThan(0);
   });
 
-  for (const id of ['ethereum', 'bsc', 'core'] as const) {
+  for (const id of ['ethereum', 'bsc', 'cronos'] as const) {
     it(`Multicall3 is deployed on ${id}`, async () => {
       const chain = getChain('mainnet', id);
       const provider = new JsonRpcProvider(chain.rpcUrl, chain.chainId, { staticNetwork: true });

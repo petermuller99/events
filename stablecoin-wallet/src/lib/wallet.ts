@@ -14,6 +14,7 @@ import {
   bitcoinAddress,
   BitcoinClient,
   checkBitcoinAddress,
+  planSweep,
   planTransfer,
   signPlan,
   TYPICAL_VBYTES,
@@ -252,7 +253,7 @@ export function validateRecipient(
   }
   // Sui and Ethereum-style addresses both start with 0x; Sui's are 64 hex digits, not 40.
   if (chainId === 'sui') {
-    if (/^0x[0-9a-fA-F]{40}$/.test(value)) return 'This is an Ethereum/BNB/Core/Cronos address. Choose that network instead.';
+    if (/^0x[0-9a-fA-F]{40}$/.test(value)) return 'This is an Ethereum/BNB/Cronos address. Choose that network instead.';
     if (!value.startsWith('0x') && checkSolanaAddress(value) === 'ok') {
       return 'This is a Solana address. Choose the Solana network instead.';
     }
@@ -284,6 +285,11 @@ export interface TransferRequest {
   amount: bigint;
   /** Bitcoin only: how fast it should confirm (and how much fee to pay). */
   speed?: BitcoinSpeed;
+  /**
+   * Send as much as possible: the whole token balance, or for a network's own coin
+   * everything except the network fee. The quote says the exact amount.
+   */
+  max?: boolean;
 }
 
 export interface FeeQuote {
@@ -303,7 +309,11 @@ export interface FeeQuote {
   bitcoinPlan?: BitcoinPlan;
   /** Sui: where the SUI comes from and the exact fee price and cap that get signed. */
   suiPlan?: { source: SuiSource; gasPrice: bigint; gasBudget: bigint };
+  /** For "Max": the exact amount that will be sent, worked out with this fee. */
+  amount?: bigint;
 }
+
+const MAX_NOTE = 'Sends everything you have, minus the network fee.'
 
 export async function quoteTransfer(
   mode: NetworkMode,
@@ -314,6 +324,8 @@ export async function quoteTransfer(
   const from = addressFor(keys, req.asset.chain, mode);
   const to = normalizeRecipient(req.asset.chain, req.to);
   await verifyDecimals(chain, req.asset);
+
+  if (req.max) return quoteMax(mode, keys, chain, from, to, req);
 
   if (chain.kind === 'bitcoin') {
     const client = bitcoinClient(chain);
@@ -345,24 +357,91 @@ export async function quoteTransfer(
   return quoteSolana(chain, from, to, req);
 }
 
+/** The most that can be sent, and the quote for exactly that. */
+async function quoteMax(
+  mode: NetworkMode,
+  keys: WalletKeys,
+  chain: ChainConfig,
+  from: string,
+  to: string,
+  req: TransferRequest,
+): Promise<FeeQuote> {
+  const nativeName = chain.nativeSymbol;
+  const noneLeft = () => new Error(`Not enough ${nativeName} to cover the network fee`);
+
+  // Tokens: the whole token balance; the fee is paid in the network's own coin.
+  if (req.asset.contract) {
+    const amount = await getBalance(chain, req.asset, from);
+    if (amount <= 0n) throw new Error(`You have no ${req.asset.symbol} to send`);
+    return { ...(await quoteTransfer(mode, keys, { ...req, amount, max: false })), amount };
+  }
+
+  if (chain.kind === 'bitcoin') {
+    const client = bitcoinClient(chain);
+    const [utxos, rates] = await Promise.all([client.getUtxos(from), client.getFeeRates()]);
+    const plan = planSweep(keys.bitcoin, mode, utxos, to, rates[req.speed ?? 'normal']);
+    const amount = BigInt(plan.outputs[0].amount);
+    const fee = BigInt(plan.fee);
+    const notes = [MAX_NOTE];
+    if (fee * 10n > amount) {
+      notes.push('The network fee is more than a tenth of what you’re sending. Choosing Slow costs less.');
+    }
+    return { fee, isMaximum: false, nativeBalance: amount + fee, nativeRequired: amount + fee, notes, bitcoinPlan: plan, amount };
+  }
+
+  if (chain.kind === 'sui') return quoteSui(chain, from, req, true);
+
+  if (chain.kind === 'evm') {
+    // Work out the fee for a plain transfer, then send the rest. The fee is the most
+    // that can be charged; whatever isn't used stays in the wallet.
+    const [evmQuote, balance] = await Promise.all([
+      evm.estimateTransfer(chain, { from, to, amount: 1n }),
+      evm.getNativeBalance(chain, from),
+    ]);
+    const amount = balance - evmQuote.maxFee;
+    if (amount <= 0n) throw noneLeft();
+    return {
+      fee: evmQuote.maxFee,
+      isMaximum: true,
+      nativeBalance: balance,
+      nativeRequired: balance,
+      notes: [`${MAX_NOTE} Any of the fee that isn’t used stays in your wallet.`],
+      evmQuote,
+      amount,
+    };
+  }
+
+  // Solana: the fee is fixed, so everything else can go.
+  const balance = await solanaClient(chain).getSolBalance(from);
+  const amount = balance - SIGNATURE_FEE - PRIORITY_FEE;
+  if (amount <= 0n) throw noneLeft();
+  const quote = await quoteSolana(chain, from, to, { ...req, amount });
+  return { ...quote, notes: [MAX_NOTE, ...quote.notes], amount };
+}
+
 function randomU32(): number {
   const a = new Uint32Array(1);
   globalThis.crypto.getRandomValues(a);
   return a[0];
 }
 
-async function quoteSui(chain: ChainConfig, from: string, req: TransferRequest): Promise<FeeQuote> {
+async function quoteSui(chain: ChainConfig, from: string, req: TransferRequest, max = false): Promise<FeeQuote> {
   const client = suiClient(chain);
   const [balances, network] = await Promise.all([client.getBalances(from), client.getNetwork()]);
   if (network.gasPrice <= 0n || network.gasPrice > SUI_MAX_GAS_PRICE) {
     throw new Error('Sui network fees look unusual right now. Try again later.');
   }
   const gasBudget = suiGasBudget(network.gasPrice);
-  const needed = req.amount + gasBudget;
+  // Max: the larger of the two places SUI is held, minus the fee cap.
+  const amount = max
+    ? (balances.coins >= balances.addressBalance ? balances.coins : balances.addressBalance) - gasBudget
+    : req.amount;
+  if (amount <= 0n) throw new Error('Not enough SUI to cover the network fee');
+  const needed = amount + gasBudget;
   let source: SuiSource;
   // Pay from coin objects when they cover it, otherwise from the address balance.
   if (balances.coins >= needed) {
-    source = { kind: 'coins', gasCoins: pickGasCoins(await client.getCoins(from), req.amount, gasBudget) };
+    source = { kind: 'coins', gasCoins: pickGasCoins(await client.getCoins(from), amount, gasBudget) };
   } else if (balances.addressBalance >= needed) {
     source = { kind: 'address-balance', epoch: network.epoch, chain: network.chain, nonce: randomU32() };
   } else if (balances.total >= needed) {
@@ -370,13 +449,21 @@ async function quoteSui(chain: ChainConfig, from: string, req: TransferRequest):
   } else {
     throw new Error('Not enough SUI to send this amount and pay the fee');
   }
+  const notes = max
+    ? [
+        balances.coins > 0n && balances.addressBalance > 0n
+          ? 'Sends the larger of the two parts your SUI is held in, minus the network fee. Unused fee stays in your wallet.'
+          : 'Sends everything you have, minus the network fee (at most 0.01 SUI). Unused fee stays in your wallet.',
+      ]
+    : [];
   return {
     fee: gasBudget,
     isMaximum: true,
     nativeBalance: balances.total,
     nativeRequired: needed,
-    notes: [],
+    notes,
     suiPlan: { source, gasPrice: network.gasPrice, gasBudget },
+    ...(max ? { amount } : {}),
   };
 }
 

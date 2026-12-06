@@ -68,13 +68,6 @@ jobs:
           BITCOIN_LIVE: '1'
         run: npx jest __tests__/bitcoin.live.test.ts
 
-      # And Core: chain ids, fees and the CoinGecko price id.
-      - name: Core network check
-        continue-on-error: true
-        env:
-          CORE_LIVE: '1'
-        run: npx jest __tests__/core.live.test.ts
-
       # And Cronos and Sui: chain ids, fees, Sui's GraphQL reads and CoinGecko ids.
       - name: Cronos and Sui network check
         continue-on-error: true

@@ -44,11 +44,11 @@ export default function Addresses() {
         })}
       </ListCard>
       <Text style={s.note}>
-        Ethereum, BNB Chain, Core and Cronos share one address. The same secret words restore these in MetaMask, Trust Wallet,
+        Ethereum, BNB Chain and Cronos share one address. The same secret words restore these in MetaMask, Trust Wallet,
         Phantom and BlueWallet.
       </Text>
       <Text style={s.note}>
-        Paths: {BITCOIN_PATH} (Bitcoin) · {EVM_PATH} (Ethereum, BNB Chain, Core, Cronos) · {SUI_PATH} (Sui) · {SOLANA_PATH} (Solana)
+        Paths: {BITCOIN_PATH} (Bitcoin) · {EVM_PATH} (Ethereum, BNB Chain, Cronos) · {SUI_PATH} (Sui) · {SOLANA_PATH} (Solana)
       </Text>
     </Screen>
   );

@@ -32,7 +32,6 @@ export default function Welcome() {
         <Text style={s.headline}>Digital dollars, made for kids.</Text>
         <View style={s.chips}>
           <Chip logo={<TokenLogo symbol="USDT" size={24} />} label="USDT" />
-          <Chip logo={<TokenLogo symbol="USDC" size={24} />} label="USDC" />
         </View>
         <View style={s.chips}>
           {NETWORKS.map((n) => (

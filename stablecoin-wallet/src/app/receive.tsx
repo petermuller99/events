@@ -87,7 +87,7 @@ export default function Receive() {
         </Body>
       ) : null}
       {chain.kind === 'evm' ? (
-        <Body muted>This same address is also Pearl’s address on Ethereum, BNB Chain, Core and Cronos.</Body>
+        <Body muted>This same address is also Pearl’s address on Ethereum, BNB Chain and Cronos.</Body>
       ) : null}
       {mode === 'mainnet' ? (
         <View style={st.gift}>

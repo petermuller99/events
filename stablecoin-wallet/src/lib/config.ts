@@ -1,4 +1,4 @@
-export type ChainId = 'bitcoin' | 'ethereum' | 'bsc' | 'core' | 'cronos' | 'solana' | 'sui';
+export type ChainId = 'bitcoin' | 'ethereum' | 'bsc' | 'cronos' | 'solana' | 'sui';
 export type NetworkMode = 'testnet' | 'mainnet';
 export type TokenSymbol = 'USDT' | 'USDC';
 /** 'native' for the network's own coin, USDT/USDC, or f:<address> for a found coin. */
@@ -35,7 +35,7 @@ export function isStableAssetId(id: string): boolean {
 export interface ChainConfig {
   id: ChainId;
   name: string;
-  standard: 'ERC-20' | 'BEP-20' | 'SPL' | 'Bitcoin' | 'Core' | 'Cronos' | 'Sui';
+  standard: 'ERC-20' | 'BEP-20' | 'SPL' | 'Bitcoin' | 'Cronos' | 'Sui';
   kind: 'evm' | 'solana' | 'bitcoin' | 'sui';
   nativeSymbol: string;
   nativeDecimals: number;
@@ -50,7 +50,7 @@ export interface ChainConfig {
   tokens: TokenConfig[];
 }
 
-export const CHAIN_IDS: ChainId[] = ['bitcoin', 'ethereum', 'bsc', 'core', 'cronos', 'solana', 'sui'];
+export const CHAIN_IDS: ChainId[] = ['bitcoin', 'ethereum', 'bsc', 'cronos', 'solana', 'sui'];
 
 // Each URL can be overridden at build time, e.g. EXPO_PUBLIC_ETHEREUM_RPC_URL=https://…
 // Expo only inlines EXPO_PUBLIC_* variables written out literally, hence no loop.
@@ -59,8 +59,6 @@ const env = {
   ethereumTestnet: process.env.EXPO_PUBLIC_SEPOLIA_RPC_URL,
   bscMainnet: process.env.EXPO_PUBLIC_BSC_RPC_URL,
   bscTestnet: process.env.EXPO_PUBLIC_BSC_TESTNET_RPC_URL,
-  coreMainnet: process.env.EXPO_PUBLIC_CORE_RPC_URL,
-  coreTestnet: process.env.EXPO_PUBLIC_CORE_TESTNET_RPC_URL,
   cronosMainnet: process.env.EXPO_PUBLIC_CRONOS_RPC_URL,
   cronosTestnet: process.env.EXPO_PUBLIC_CRONOS_TESTNET_RPC_URL,
   suiMainnet: process.env.EXPO_PUBLIC_SUI_GRAPHQL_URL,
@@ -119,21 +117,6 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
         { symbol: 'USDT', address: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 },
       ],
     },
-    core: {
-      id: 'core',
-      name: 'Core',
-      standard: 'Core',
-      kind: 'evm',
-      nativeSymbol: 'CORE',
-      nativeDecimals: 18,
-      rpcUrl: env.coreMainnet || 'https://rpc.coredao.org',
-      chainId: 1116,
-      explorerName: 'Core Scan',
-      explorerTxUrl: (h) => `https://scan.coredao.org/tx/${h}`,
-      explorerAddressUrl: (a) => `https://scan.coredao.org/address/${a}`,
-      // CORE only: stablecoins on Core are bridged copies, not issued by Tether or Circle.
-      tokens: [],
-    },
     cronos: {
       id: 'cronos',
       name: 'Cronos',
@@ -175,7 +158,6 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
       explorerTxUrl: (h) => `https://solscan.io/tx/${h}`,
       explorerAddressUrl: (a) => `https://solscan.io/account/${a}`,
       tokens: [
-        { symbol: 'USDC', address: 'EPjFWdd5AufqSSqeM2qN1xxybapC8G4wEGGkZwyTDt1v', decimals: 6 },
         { symbol: 'USDT', address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', decimals: 6 },
       ],
     },
@@ -228,21 +210,6 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
         { symbol: 'USDT', address: '0x337610d27c682E347C9cD60BD4b3b107C9d34dDd', decimals: 18 },
       ],
     },
-    core: {
-      id: 'core',
-      name: 'Core Testnet',
-      standard: 'Core',
-      kind: 'evm',
-      nativeSymbol: 'tCORE2',
-      nativeDecimals: 18,
-      rpcUrl: env.coreTestnet || 'https://rpc.test2.btcs.network',
-      chainId: 1114,
-      explorerName: 'Core Scan',
-      explorerTxUrl: (h) => `https://scan.test2.btcs.network/tx/${h}`,
-      explorerAddressUrl: (a) => `https://scan.test2.btcs.network/address/${a}`,
-      faucetUrl: 'https://scan.test2.btcs.network/faucet',
-      tokens: [],
-    },
     cronos: {
       id: 'cronos',
       name: 'Cronos Testnet',
@@ -283,8 +250,8 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
       explorerTxUrl: (h) => `https://solscan.io/tx/${h}?cluster=devnet`,
       explorerAddressUrl: (a) => `https://solscan.io/account/${a}?cluster=devnet`,
       faucetUrl: 'https://faucet.solana.com',
-      // Circle's devnet USDC. There is no official USDT on devnet.
-      tokens: [{ symbol: 'USDC', address: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', decimals: 6 }],
+      // Real money has only USDT on Solana, and there is no official USDT on devnet.
+      tokens: [],
     },
   },
 };

@@ -31,13 +31,12 @@ const LIST_EVERY_MS = 7 * 86_400_000;
 export const PLATFORMS: Partial<Record<ChainId, string>> = {
   ethereum: 'ethereum',
   bsc: 'binance-smart-chain',
-  core: 'core',
   cronos: 'cronos',
   solana: 'solana',
 };
 const FOUND_CHAINS = Object.keys(PLATFORMS) as ChainId[];
 
-/** Multicall3: the same address on Ethereum, BNB Chain, Core and most EVM networks. */
+/** Multicall3: the same address on Ethereum, BNB Chain, Cronos and most EVM networks. */
 export const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
 /** Symbols a found coin may not use: it would pose as a coin Pearl Wallet already shows. */
@@ -170,6 +169,8 @@ export async function loadFound(): Promise<void> {
   try {
     const raw = await AsyncStorage.getItem(KEY);
     state = raw ? { ...emptyState(''), ...(JSON.parse(raw) as FoundState) } : emptyState('');
+    // Drop coins on networks Pearl Wallet no longer supports (Core was removed).
+    state = { ...state, coins: state.coins.filter((c) => c.chain in PLATFORMS) };
   } catch {
     state = emptyState('');
   }

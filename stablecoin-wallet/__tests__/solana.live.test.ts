@@ -50,7 +50,8 @@ live('Solana network (live)', () => {
     const client = new SolanaClient(devnet.rpcUrl);
     const sender = deriveSolanaKey(new Uint8Array(64).map((_, i) => (i * 7 + Date.now()) % 256));
     const recipient = deriveSolanaKey(new Uint8Array(64).fill(3)).address;
-    const usdc = devnet.tokens[0].address;
+    // Circle's devnet USDC mint: any real mint will do to check the transaction format.
+    const usdc = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
     const blockhash = await client.getLatestBlockhash();
     const messages = [
       compileMessage(sender.address, [...priorityFeeInstructions(), transferSolInstruction(sender.address, recipient, 1_000_000n)], blockhash),
