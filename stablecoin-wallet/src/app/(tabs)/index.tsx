@@ -20,6 +20,7 @@ import {
   fetchNativePrices,
   fetchPriceHistory,
   nativeValue,
+  priceStatus,
   RANGES,
   type CoinPrice,
   type NativePrices,
@@ -101,7 +102,19 @@ function totalValue(rows: ChainBalances[], prices: Prices): bigint {
 
 type Coin = ChainBalances['assets'][number] & { chain: ChainBalances['chain']; value: bigint | null };
 
-function CoinRow({ coin, prices, last }: { coin: Coin; prices: Prices; last: boolean }) {
+/** "12 min old" for a price that couldn't be refreshed. */
+function oldLabel(at: number): string {
+  const m = Math.round((Date.now() - at) / 60_000);
+  return m < 60 ? `${m} min old` : m < 1440 ? `${Math.round(m / 60)} h old` : `${Math.round(m / 1440)} days old`;
+}
+
+function clock(at: number): string {
+  const d = new Date(at);
+  const h = d.getHours() % 12 || 12;
+  return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'am' : 'pm'}`;
+}
+
+function CoinRow({ coin, prices, last, oldAt }: { coin: Coin; prices: Prices; last: boolean; oldAt?: number }) {
   const { asset, balance, chain, value } = coin;
   const change = asset.found ? prices.coins[asset.found.coingeckoId]?.change24h : !asset.contract ? change24h(chain.id) : undefined;
   return (
@@ -115,7 +128,9 @@ function CoinRow({ coin, prices, last }: { coin: Coin; prices: Prices; last: boo
           <Text style={s.coinAmount}>
             {value == null ? `${formatAmount(balance, asset.decimals, 4)} ${asset.symbol}` : `$${formatDollars(value, 18)}`}
           </Text>
-          {change != null ? (
+          {oldAt != null && !asset.contract && value != null ? (
+            <Text style={[s.coinChange, { color: '#B7791F' }]}>{oldLabel(oldAt)}</Text>
+          ) : change != null ? (
             <Text style={[s.coinChange, { color: change >= 0 ? colors.success : colors.pinkDark }]}>
               {change >= 0 ? '▲' : '▼'} {Math.abs(change).toFixed(1)}%
             </Text>
@@ -222,6 +237,9 @@ export default function Home() {
     .filter((c) => counts(c.asset, c.value))
     .sort(byValue);
   const coins = allCoins.filter((c) => !c.asset.found);
+  // Prices that couldn't be refreshed are labelled with their time, never shown as "now".
+  const status = rows ? priceStatus() : null;
+  const oldAt = status?.stale && status.at != null ? status.at : undefined;
   const foundCoins = allCoins.filter((c) => c.asset.found);
   const foundTotal = foundCoins.reduce((sum, c) => sum + (c.value ?? 0n), 0n);
   const hiddenCount = mode === 'mainnet' ? allFound().length - foundCoins.length : 0;
@@ -319,6 +337,7 @@ export default function Home() {
               {rows ? `$${formatDollars(total, 18)}` : '…'}
             </Text>
             {foundTotal > 0n ? <Text style={s.foundNote}>includes ${formatDollars(foundTotal, 18)} in found coins</Text> : null}
+            {oldAt != null ? <Text style={s.foundNote}>Prices from {clock(oldAt)} · couldn’t refresh</Text> : null}
             {rows && total > 0n ? (
               <>
                 <ChangeLabel change={growth} range={range} />
@@ -345,6 +364,13 @@ export default function Home() {
         </View>
         <Image source={brandImages.mark} style={s.balanceSticker} contentFit="contain" />
       </View>
+
+      {oldAt != null ? (
+        <Banner tone="warning">
+          ⏳ The price service is busy, so these are the last prices we got ({oldLabel(oldAt).replace(' old', ' ago')}). Pull down to
+          try again.
+        </Banner>
+      ) : null}
 
       {tips.today ? (
         <Pressable
@@ -403,7 +429,9 @@ export default function Home() {
         {coins.length === 0 ? (
           <ListRow title={rows ? 'No coins to show' : 'Loading…'} last />
         ) : (
-          coins.map((c, i) => <CoinRow key={`${c.chain.id}:${c.asset.id}`} coin={c} prices={prices} last={i === coins.length - 1} />)
+          coins.map((c, i) => (
+            <CoinRow key={`${c.chain.id}:${c.asset.id}`} coin={c} prices={prices} last={i === coins.length - 1} oldAt={oldAt} />
+          ))
         )}
       </ListCard>
       {foundCoins.length ? (

@@ -41,3 +41,23 @@ export function toInputAmount(amount: bigint, decimals: number): string {
   const s = formatUnits(amount, decimals);
   return s.endsWith('.0') ? s.slice(0, -2) : s;
 }
+
+/**
+ * A coin's price in dollars, with enough digits to be useful: $64,213.50, $142.35,
+ * $0.7336, $0.04451, $0.00001234. Never rounds a small price down to $0.00.
+ */
+export function formatPrice(usd: number): string {
+  if (!Number.isFinite(usd) || usd <= 0) return '$0';
+  if (usd >= 1) return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  // Four significant digits below $1.
+  const digits = Math.min(12, Math.max(2, 3 - Math.floor(Math.log10(usd))));
+  return `$${usd.toFixed(digits).replace(/(\.\d*?[1-9])0+$/, '$1')}`;
+}
+
+/** A price-axis label: fewer digits than formatPrice, it only needs to place the line. */
+export function formatAxisPrice(usd: number, span: number): string {
+  if (usd >= 1000) return `$${Math.round(usd).toLocaleString('en-US')}`;
+  const step = span || usd || 1;
+  const decimals = step >= 10 ? 0 : step >= 1 ? 1 : Math.min(8, Math.max(2, 1 - Math.floor(Math.log10(step))));
+  return `$${usd.toFixed(decimals)}`;
+}

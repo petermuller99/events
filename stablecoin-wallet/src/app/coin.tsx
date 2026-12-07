@@ -1,11 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ChangeLabel, LineChart, RangeTabs } from '../components/Chart';
+import { LineChart, PriceChart, RangeTabs, scrubTime } from '../components/Chart';
 import { ArrowDown, ArrowUp } from '../components/icons';
 import { ActivityRow, ListCard, TokenBadge } from '../components/money';
 import { colors, Row, Screen, shortAddress, Text } from '../components/ui';
-import { formatAmount, formatDollars } from '../lib/amount';
+import { formatAmount, formatDollars, formatPrice } from '../lib/amount';
 import { CHAIN_IDS, getChain, type ChainId } from '../lib/config';
 import { foundCoin, setHiddenByYou } from '../lib/found';
 import {
@@ -15,6 +15,7 @@ import {
   fetchNativePrices,
   fetchPriceHistory,
   nativeValue,
+  priceStatus,
   type NativePrices,
   type PricePoint,
   type Range,
@@ -22,6 +23,17 @@ import {
 import { fetchChainBalances, findAsset, isStable, listAssets, type AssetId } from '../lib/wallet';
 import { useActivity } from '../state/ActivityContext';
 import { useUnlockedWallet } from '../state/WalletContext';
+
+const RANGE_WORDS: Record<Range, string> = { '1D': 'today', '1W': 'this week', '1M': 'this month', '1Y': 'this year' };
+const RANGE_STARTS: Record<Range, string> = { '1D': 'the day', '1W': 'the week', '1M': 'the month', '1Y': 'the year' };
+
+function ago(at: number): string {
+  const m = Math.round((Date.now() - at) / 60_000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
 
 const LINE_COLORS: Record<string, string> = {
   USDT: '#26A17B',
@@ -51,6 +63,8 @@ export default function Coin() {
   const [foundPrice, setFoundPrice] = useState<{ usd: number } | null>(null);
   const [range, setRange] = useState<Range>('1W');
   const [history, setHistory] = useState<{ range: Range; points: PricePoint[] | 'error' } | null>(null);
+  const [scrub, setScrub] = useState<PricePoint | null>(null);
+  const [loadedAt, setLoadedAt] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -63,6 +77,7 @@ export default function Coin() {
       if (!current) return;
       setBalance(b.assets.find((a) => a.asset.id === asset.id)?.balance ?? 0n);
       setPrices(p);
+      setLoadedAt(Date.now());
       if (coinId) setFoundPrice(fp?.[coinId] ?? null);
     });
     return () => {
@@ -97,9 +112,22 @@ export default function Coin() {
             : null;
   const points = history?.range === range ? history.points : null;
   const loaded = Array.isArray(points) && points.length > 1 ? points : null;
-  const held = balance != null ? Number(balance) / 10 ** asset.decimals : 0;
-  const change = loaded ? held * (loaded[loaded.length - 1][1] - loaded[0][1]) : 0;
-  const percent = loaded ? (loaded[loaded.length - 1][1] / loaded[0][1] - 1) * 100 : undefined;
+  // Today's price, the same one Home and the coin list use.
+  const nowUsd = found ? (foundPrice?.usd ?? null) : price != null ? Number(price) / 1e6 : null;
+  // The chart always ends at today's price, so the line and the big number agree.
+  const chartPoints: PricePoint[] | null = loaded
+    ? nowUsd != null && loadedAt > loaded[loaded.length - 1][0]
+      ? [...loaded, [loadedAt, nowUsd]]
+      : loaded
+    : null;
+  const shown = scrub ?? (chartPoints ? chartPoints[chartPoints.length - 1] : null);
+  const shownUsd = scrub ? scrub[1] : (nowUsd ?? shown?.[1] ?? null);
+  const startUsd = chartPoints?.[0][1];
+  const priceChange = shownUsd != null && startUsd ? shownUsd - startUsd : null;
+  const vals = chartPoints?.map((p) => p[1]) ?? [];
+  const high = vals.length ? Math.max(...vals) : null;
+  const low = vals.length ? Math.min(...vals) : null;
+  const status = priceStatus();
   const color = found ? '#8A5CF6' : (LINE_COLORS[stable ? asset.symbol : chainId] ?? colors.text);
   const hide = async () => {
     if (!asset.contract) return;
@@ -121,41 +149,73 @@ export default function Coin() {
         </View>
       </View>
 
-      <View>
-        <Text style={s.muted}>You have</Text>
-        <Text style={s.value} adjustsFontSizeToFit numberOfLines={1}>
-          {value != null ? `$${formatDollars(value, 18)}` : balance == null ? '…' : `${formatAmount(balance, asset.decimals, 6)}`}
-        </Text>
-        {balance != null ? (
-          <Text style={s.amount}>
-            {formatAmount(balance, asset.decimals, stable ? 2 : 6, stable ? 2 : 0)} {asset.symbol}
-          </Text>
-        ) : null}
-      </View>
-
       {stable ? (
-        <View style={s.stablePill}>
-          <Text style={s.stablePillText}>≈ $1.00 always</Text>
-        </View>
-      ) : loaded ? (
-        <ChangeLabel change={change} percent={percent} range={range} />
-      ) : null}
-
-      {stable ? (
-        <LineChart values={[1, 1]} flat color={color} />
-      ) : loaded ? (
-        <LineChart values={loaded.map((p) => p[1])} color={color} />
+        <>
+          <View>
+            <Text style={s.muted}>You have</Text>
+            <Text style={s.value} adjustsFontSizeToFit numberOfLines={1}>
+              {value != null ? `$${formatDollars(value, 18)}` : '…'}
+            </Text>
+            {balance != null ? (
+              <Text style={s.amount}>
+                {formatAmount(balance, asset.decimals, 2, 2)} {asset.symbol}
+              </Text>
+            ) : null}
+          </View>
+          <View style={s.stablePill}>
+            <Text style={s.stablePillText}>≈ $1.00 always</Text>
+          </View>
+          <LineChart values={[1, 1]} flat color={color} />
+        </>
       ) : (
-        <View style={s.chartEmpty}>
-          <Text style={s.muted}>{points === 'error' ? 'Couldn’t load prices. Try again later.' : 'Loading prices…'}</Text>
-        </View>
+        <>
+          <View>
+            <Text style={s.muted}>{scrub ? scrubTime(scrub[0], range) : `1 ${asset.symbol} is worth`}</Text>
+            <Text style={s.value} adjustsFontSizeToFit numberOfLines={1}>
+              {shownUsd != null ? formatPrice(shownUsd) : '…'}
+            </Text>
+            {priceChange != null && startUsd ? (
+              <Text style={[s.change, { color: priceChange >= 0 ? colors.success : colors.pinkDark }]}>
+                {priceChange >= 0 ? '▲' : '▼'} {formatPrice(Math.abs(priceChange))} ({Math.abs((priceChange / startUsd) * 100).toFixed(1)}%){' '}
+                {scrub ? `since the start of ${RANGE_STARTS[range]}` : RANGE_WORDS[range]}
+              </Text>
+            ) : null}
+            {!scrub && !found && status.at != null ? (
+              <Text style={[s.fresh, status.stale && { color: '#B7791F' }]}>
+                {status.stale ? '⏳ ' : '● '}
+                {status.stale ? `Price from ${ago(status.at)} · couldn’t refresh` : `Price updated ${ago(status.at)} · ${status.source}`}
+              </Text>
+            ) : null}
+            {!scrub && found ? <Text style={s.fresh}>● Price from CoinGecko</Text> : null}
+          </View>
+
+          {chartPoints ? (
+            <PriceChart points={chartPoints} range={range} color={color} onScrub={setScrub} />
+          ) : (
+            <View style={s.chartEmpty}>
+              <Text style={s.muted}>{points === 'error' ? 'Couldn’t load prices. Try again later.' : 'Loading prices…'}</Text>
+            </View>
+          )}
+          <RangeTabs value={range} onChange={setRange} />
+          <View style={s.info}>
+            {high != null && low != null ? (
+              <>
+                <Row label={`High ${RANGE_WORDS[range]}`} value={formatPrice(high)} />
+                <Row label={`Low ${RANGE_WORDS[range]}`} value={formatPrice(low)} />
+              </>
+            ) : null}
+            <Row
+              label="You have"
+              value={
+                balance == null
+                  ? '…'
+                  : `${formatAmount(balance, asset.decimals, 6)} ${asset.symbol}${value != null ? ` = $${formatDollars(value, 18)}` : ''}`
+              }
+            />
+          </View>
+          {chartPoints ? <Text style={s.hint}>👆 Touch and slide along the chart to see the price at any time.</Text> : null}
+        </>
       )}
-      {stable ? null : <RangeTabs value={range} onChange={setRange} />}
-      {!stable && price != null ? (
-        <Text style={s.muted}>
-          1 {asset.symbol} = ${(Number(price) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 })}
-        </Text>
-      ) : null}
 
       {chainId === 'bitcoin' ? (
         <View style={[s.note, { backgroundColor: '#FFF0C2' }]}>
@@ -274,6 +334,9 @@ const s = StyleSheet.create({
   pressed: { transform: [{ translateY: 2 }], borderBottomWidth: 2 },
   actionText: { fontSize: 17, fontWeight: '700' },
   section: { fontSize: 18, fontWeight: '700' },
+  change: { fontSize: 14, fontWeight: '700' },
+  fresh: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  hint: { fontSize: 12.5, color: colors.muted, textAlign: 'center' },
   info: { backgroundColor: colors.card, borderRadius: 18, borderWidth: 2, borderColor: colors.border, padding: 12, gap: 6 },
   hide: {
     alignItems: 'center',

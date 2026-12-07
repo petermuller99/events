@@ -1,6 +1,6 @@
 import { JsonRpcProvider } from 'ethers';
 import { getChain } from '../src/lib/config';
-import { parsePrices } from '../src/lib/prices';
+import { fetchCoinbasePrices, parsePrices } from '../src/lib/prices';
 import { SuiClient } from '../src/lib/sui';
 
 // Talks to the real Cronos and Sui networks and CoinGecko, so it only runs when
@@ -53,5 +53,24 @@ live('CRO and SUI prices (live)', () => {
     console.log('Prices (micros):', String(prices.cronos), String(prices.sui));
     expect(prices.cronos).toBeGreaterThan(0n);
     expect(prices.sui).toBeGreaterThan(0n);
+  });
+
+  it('CoinGecko and the Coinbase backup agree within 3% for every coin', async () => {
+    const res = await fetch(
+      'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,binancecoin,crypto-com-chain,solana,sui&vs_currencies=usd',
+    );
+    const gecko = parsePrices(await res.json());
+    const coinbase = await fetchCoinbasePrices(['bitcoin', 'ethereum', 'bsc', 'cronos', 'solana', 'sui']);
+    const rows = Object.entries(gecko).map(([chain, g]) => {
+      const c = coinbase[chain as keyof typeof coinbase];
+      const diff = c ? Math.abs(Number(c) / Number(g) - 1) * 100 : null;
+      return { chain, coingecko: Number(g) / 1e6, coinbase: c ? Number(c) / 1e6 : null, diffPercent: diff?.toFixed(2) };
+    });
+    console.log('Price check:', JSON.stringify(rows));
+    expect(rows.length).toBe(6);
+    for (const r of rows) {
+      expect(r.coinbase).not.toBeNull();
+      expect(Number(r.diffPercent)).toBeLessThan(3);
+    }
   });
 });

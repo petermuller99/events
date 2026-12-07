@@ -62,44 +62,123 @@ export function parsePrices(json: unknown): NativePrices {
   return prices;
 }
 
+/** Coinbase's ticker for each network's own coin: the backup price source. */
+const COINBASE_SYMBOLS: Record<ChainId, string> = {
+  bitcoin: 'BTC',
+  ethereum: 'ETH',
+  bsc: 'BNB',
+  cronos: 'CRO',
+  solana: 'SOL',
+  sui: 'SUI',
+};
+
+/** Prices older than this are labelled as old on screen. */
+export const PRICE_STALE_MS = 10 * 60_000;
+
+export type PriceSource = 'CoinGecko' | 'Coinbase' | 'saved';
+let lastSource: PriceSource | null = null;
+
+/** Where the last prices came from and when, so screens can say how fresh they are. */
+export function priceStatus(): { at: number | null; source: PriceSource | null; stale: boolean } {
+  return { at: lastAt, source: lastSource, stale: lastAt == null || Date.now() - lastAt > PRICE_STALE_MS };
+}
+
 /**
- * Current prices of BTC, ETH, BNB, CRO, SOL and SUI. Falls back to the last prices seen if the
- * price service can't be reached, or to none at all.
+ * When CoinGecko last updated these coins (ms): the oldest of them, so a coin it hasn't
+ * refreshed for a while isn't shown as "just now".
+ */
+export function parseUpdatedAt(json: unknown): number | null {
+  const data = json as Record<string, { last_updated_at?: number } | undefined>;
+  const times = Object.values(COIN_IDS)
+    .map((id) => data?.[id]?.last_updated_at)
+    .filter((t): t is number => typeof t === 'number' && t > 0);
+  return times.length ? Math.min(...times) * 1000 : null;
+}
+
+/** The backup: Coinbase's spot price per coin ({ data: { amount: "142.35" } }). */
+export async function fetchCoinbasePrices(chains: ChainId[]): Promise<NativePrices> {
+  const out: NativePrices = {};
+  await Promise.all(
+    chains.map(async (chain) => {
+      try {
+        const res = await fetch(`https://api.coinbase.com/v2/prices/${COINBASE_SYMBOLS[chain]}-USD/spot`);
+        if (!res.ok) return;
+        const amount = Number(((await res.json()) as { data?: { amount?: string } })?.data?.amount);
+        if (Number.isFinite(amount) && amount > 0) out[chain] = toMicros(amount);
+      } catch {
+        // This coin stays without a backup price.
+      }
+    }),
+  );
+  return out;
+}
+
+async function savedPrices(): Promise<NativePrices> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY);
+    if (!raw) return {};
+    const stored = JSON.parse(raw) as { at?: number; prices?: Record<string, string> };
+    lastAt = typeof stored.at === 'number' ? stored.at : null;
+    lastSource = 'saved';
+    return Object.fromEntries(Object.entries(stored.prices ?? {}).map(([k, v]) => [k, BigInt(v)])) as NativePrices;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Current prices of BTC, ETH, BNB, CRO, SOL and SUI, from CoinGecko, or from Coinbase when
+ * CoinGecko is busy. Without either, the last prices seen, labelled with their time by
+ * priceStatus() so they're never shown as current.
  */
 export async function fetchNativePrices(): Promise<NativePrices> {
   if (cache && Date.now() - cache.at < FRESH_MS) {
     lastAt = cache.at;
     return cache.prices;
   }
+  const all = Object.keys(COIN_IDS) as ChainId[];
+  let prices: NativePrices = {};
+  let at = Date.now();
+  let source: PriceSource = 'CoinGecko';
   try {
     const ids = Object.values(COIN_IDS).join(',');
-    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`);
+    const res = await fetch(
+      `https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true`,
+    );
     if (!res.ok) throw new Error(`Price service returned ${res.status}`);
     const json = await res.json();
-    const prices = parsePrices(json);
+    prices = parsePrices(json);
     changes = parseChanges(json);
-    if (!Object.keys(prices).length) throw new Error('No prices returned');
-    cache = { at: Date.now(), prices };
-    lastAt = cache.at;
-    const stored = Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, String(v)]));
-    AsyncStorage.setItem(KEY, JSON.stringify({ at: cache.at, prices: stored })).catch(() => {});
-    return prices;
+    at = Math.min(at, parseUpdatedAt(json) ?? at);
   } catch {
+    // Try the backup below.
+  }
+  const missing = all.filter((c) => prices[c] == null);
+  if (missing.length) {
+    const backup = await fetchCoinbasePrices(missing);
+    if (Object.keys(backup).length) {
+      if (!Object.keys(prices).length) {
+        source = 'Coinbase';
+        at = Date.now();
+      }
+      prices = { ...prices, ...backup };
+    }
+  }
+  if (!Object.keys(prices).length) {
     if (cache) {
       lastAt = cache.at;
       return cache.prices;
     }
-    lastAt = null;
-    try {
-      const raw = await AsyncStorage.getItem(KEY);
-      if (!raw) return {};
-      const stored = JSON.parse(raw) as { at?: number; prices?: Record<string, string> };
-      if (typeof stored.at === 'number') lastAt = stored.at;
-      return Object.fromEntries(Object.entries(stored.prices ?? {}).map(([k, v]) => [k, BigInt(v)])) as NativePrices;
-    } catch {
-      return {};
-    }
+    return savedPrices();
   }
+  // Coins neither source answered for keep their last price.
+  const merged = { ...(cache?.prices ?? {}), ...prices };
+  cache = { at, prices: merged };
+  lastAt = at;
+  lastSource = source;
+  const stored = Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, String(v)]));
+  AsyncStorage.setItem(KEY, JSON.stringify({ at, prices: stored })).catch(() => {});
+  return merged;
 }
 
 /** Chart ranges, in days of history. */
