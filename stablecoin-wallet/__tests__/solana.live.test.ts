@@ -71,7 +71,9 @@ live('Solana network (live)', () => {
         toBase64(wire),
         { encoding: 'base64', sigVerify: true, commitment: 'confirmed' },
       ]);
-      expect(result.value.err).toBe('AccountNotFound');
+      // Parsed and signature-checked, then refused only for the unfunded fee payer (the
+      // node's wording changed from AccountNotFound to InvalidAccountForFee in late 2026).
+      expect(['AccountNotFound', 'InvalidAccountForFee']).toContain(result.value.err);
     }
   });
 });
