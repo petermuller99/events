@@ -3,14 +3,53 @@
 const get = async (url) => {
   try {
     const res = await fetch(url, { headers: { accept: 'application/json' } });
-    return `${res.status} ${(await res.text()).slice(0, 300)}`;
+    return { status: res.status, json: await res.json().catch(() => null) };
   } catch (e) {
-    return `ERR ${e.message}`;
+    return { status: 'ERR ' + e.message, json: null };
   }
 };
-console.log('== coingecko', await get('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,binancecoin,crypto-com-chain,solana,sui&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true'));
-for (const s of ['BTC', 'ETH', 'BNB', 'CRO', 'SOL', 'SUI']) {
-  console.log(`== coinbase ${s}`, await get(`https://api.coinbase.com/v2/prices/${s}-USD/spot`));
+const rpc = async (url, method, params = []) => {
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    return JSON.stringify(await res.json()).slice(0, 300);
+  } catch (e) {
+    return 'ERR ' + e.message;
+  }
+};
+const CG = 'https://api.coingecko.com/api/v3';
+
+for (const q of ['pump', 'lighter', 'hyperliquid']) {
+  const r = await get(`${CG}/search?query=${q}`);
+  console.log(`== search ${q}`, JSON.stringify((r.json?.coins ?? []).slice(0, 6).map((c) => [c.id, c.symbol, c.name, c.market_cap_rank])));
 }
-console.log('== coinbase exchange SOL', await get('https://api.exchange.coinbase.com/products/SOL-USD/ticker'));
-console.log('== chart 1W points', await get('https://api.coingecko.com/api/v3/coins/solana/market_chart?vs_currency=usd&days=7').then((s) => s.slice(0, 120)));
+const ids = ['pump-fun', 'lighter', 'hyperliquid'];
+for (const id of ids) {
+  const r = await get(`${CG}/coins/${id}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false`);
+  const c = r.json ?? {};
+  console.log(`== coin ${id}`, r.status, JSON.stringify({
+    symbol: c.symbol, name: c.name, platforms: c.platforms, detail: c.detail_platforms, image: c.image?.large,
+    homepage: c.links?.homepage?.[0], categories: c.categories, desc: (c.description?.en ?? '').slice(0, 700),
+  }));
+}
+const platforms = await get(`${CG}/asset_platforms`);
+console.log('== hyper platforms', JSON.stringify((platforms.json ?? []).filter((p) => /hyper/i.test(p.id + p.name)).map((p) => [p.id, p.chain_identifier, p.name, p.native_coin_id])));
+
+const SOL = 'https://api.mainnet-beta.solana.com';
+const pump = await get(`${CG}/coins/pump-fun?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false`);
+const mint = pump.json?.platforms?.solana;
+if (mint) console.log('== pump mint account', await rpc(SOL, 'getAccountInfo', [mint, { encoding: 'jsonParsed' }]));
+
+for (const [name, url] of [['hyperevm main', 'https://rpc.hyperliquid.xyz/evm'], ['hyperevm test', 'https://rpc.hyperliquid-testnet.xyz/evm']]) {
+  console.log(`== ${name} chainId`, await rpc(url, 'eth_chainId'));
+  console.log(`== ${name} gasPrice`, await rpc(url, 'eth_gasPrice'));
+  console.log(`== ${name} block`, (await rpc(url, 'eth_getBlockByNumber', ['latest', false])).slice(0, 160));
+  console.log(`== ${name} multicall3`, (await rpc(url, 'eth_getCode', ['0xcA11bde05977b3631167028862bE2a173976CA11', 'latest'])).slice(0, 80));
+}
+for (const u of ['https://hyperevmscan.io/', 'https://www.hyperscan.com/', 'https://testnet.purrsec.com/', 'https://app.hyperliquid-testnet.xyz/drip']) {
+  try {
+    const res = await fetch(u, { redirect: 'manual' });
+    console.log('== page', u, res.status);
+  } catch (e) {
+    console.log('== page', u, 'ERR', e.message);
+  }
+}
