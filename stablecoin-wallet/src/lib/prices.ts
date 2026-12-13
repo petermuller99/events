@@ -6,8 +6,7 @@ const COIN_IDS: Record<ChainId, string> = {
   bitcoin: 'bitcoin',
   ethereum: 'ethereum',
   bsc: 'binancecoin',
-  cronos: 'crypto-com-chain',
-  sui: 'sui',
+  hyperevm: 'hyperliquid',
   solana: 'solana',
 };
 
@@ -67,9 +66,8 @@ const COINBASE_SYMBOLS: Record<ChainId, string> = {
   bitcoin: 'BTC',
   ethereum: 'ETH',
   bsc: 'BNB',
-  cronos: 'CRO',
+  hyperevm: 'HYPE',
   solana: 'SOL',
-  sui: 'SUI',
 };
 
 /** Prices older than this are labelled as old on screen. */
@@ -127,7 +125,7 @@ async function savedPrices(): Promise<NativePrices> {
 }
 
 /**
- * Current prices of BTC, ETH, BNB, CRO, SOL and SUI, from CoinGecko, or from Coinbase when
+ * Current prices of BTC, ETH, BNB, HYPE and SOL, from CoinGecko, or from Coinbase when
  * CoinGecko is busy. Without either, the last prices seen, labelled with their time by
  * priceStatus() so they're never shown as current.
  */

@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { ActivityItem } from '../lib/activity';
@@ -6,6 +7,12 @@ import { getChain, isStableAssetId, type ChainId, type NetworkMode } from '../li
 import { ArrowDown, ArrowUp, Clock, Cross } from './icons';
 import { ChainLogo, TokenLogo } from './TokenLogo';
 import { colors, shortAddress, Text } from './ui';
+
+/** Projects' own logos for the growth coins Pearl Wallet ships with. */
+const TOKEN_IMAGES: Record<string, number> = {
+  PUMP: require('../../assets/tokens/pump.png'),
+  LIT: require('../../assets/tokens/lit.png'),
+};
 
 /** The token's official logo; a lettered circle for anything without one. */
 export function TokenBadge({
@@ -26,6 +33,19 @@ export function TokenBadge({
   if (native && chain) return <ChainLogo chain={chain} size={size} />;
   if (found) return <FoundLogo symbol={symbol} chain={chain} size={size} />;
   if (symbol === 'USDT' || symbol === 'USDC') return <TokenLogo symbol={symbol} chain={chain} size={size} />;
+  if (TOKEN_IMAGES[symbol]) {
+    const badge = Math.round(size * 0.46);
+    return (
+      <View style={{ width: size, height: size }}>
+        <Image source={TOKEN_IMAGES[symbol]} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" />
+        {chain ? (
+          <View style={{ position: 'absolute', right: -4, bottom: -4, borderRadius: badge, borderWidth: 2, borderColor: '#fff', backgroundColor: '#fff' }}>
+            <ChainLogo chain={chain} size={badge} />
+          </View>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <View style={[s.badge, { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.caramel }]}>
       <Text style={[s.badgeText, { fontSize: size * 0.4 }]}>{symbol.slice(0, 1)}</Text>

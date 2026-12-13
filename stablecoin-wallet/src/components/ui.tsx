@@ -58,8 +58,7 @@ export const fonts = {
 export const chainColors: Record<string, string> = {
   ethereum: '#627EEA',
   bsc: '#E0A800',
-  cronos: '#002D74',
-  sui: '#4DA2FF',
+  hyperevm: '#072723',
 };
 
 const stickers = {

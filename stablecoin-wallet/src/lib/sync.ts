@@ -5,7 +5,6 @@ import {
   emptyState,
   fromBitcoinTxs,
   fromSolanaTx,
-  fromSuiTxs,
   fromTransferLogs,
   mergeItems,
   setStatus,
@@ -18,8 +17,7 @@ import { CHAIN_IDS, getChain, type ChainConfig, type ChainId, type NetworkMode }
 import { BitcoinClient } from './bitcoin';
 import * as evm from './evm';
 import { loadFound } from './found';
-import { associatedTokenAddress, SolanaClient } from './solana';
-import { SuiClient } from './sui';
+import { associatedTokenAddress, SolanaClient, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from './solana';
 import { tokensFor } from './wallet';
 
 export interface WatchedAddresses {
@@ -28,8 +26,6 @@ export interface WatchedAddresses {
   solana?: string;
   /** Missing in watch state saved by versions before Bitcoin support. */
   bitcoin?: string;
-  /** Missing in watch state saved by versions before Sui support. */
-  sui?: string;
 }
 
 export interface SyncOutcome {
@@ -52,8 +48,6 @@ const PENDING_TIMEOUT_MS: Record<ChainConfig['kind'], number> = {
   solana: 5 * 60_000,
   // An unconfirmed Bitcoin payment can wait in line for days when fees are low.
   bitcoin: 3 * 86_400_000,
-  // Sui confirms within seconds; a send it never saw is long gone after this.
-  sui: 30 * 60_000,
 };
 /** Solana: how many recent signatures to look at per address, and how many to remember. */
 const SOLANA_SIGNATURES = 10;
@@ -105,17 +99,6 @@ async function syncBitcoin(chain: ChainConfig, owner: string): Promise<ChainSync
   return { items: fromBitcoinTxs(chain, owner, await bitcoin(chain).getTransactions(owner)) };
 }
 
-const suiClients = new Map<string, SuiClient>();
-function sui(chain: ChainConfig): SuiClient {
-  let c = suiClients.get(chain.rpcUrl);
-  if (!c) suiClients.set(chain.rpcUrl, (c = new SuiClient(chain.rpcUrl)));
-  return c;
-}
-
-async function syncSui(chain: ChainConfig, owner: string): Promise<ChainSync> {
-  return { items: fromSuiTxs(chain, owner, await sui(chain).getTransactions(owner)) };
-}
-
 const solanaClients = new Map<string, SolanaClient>();
 function solana(chain: ChainConfig): SolanaClient {
   let c = solanaClients.get(chain.rpcUrl);
@@ -130,7 +113,12 @@ function solana(chain: ChainConfig): SolanaClient {
  */
 async function syncSolana(chain: ChainConfig, owner: string, state: ActivityState): Promise<ChainSync> {
   const client = solana(chain);
-  const watched = [owner, ...chain.tokens.map((t) => associatedTokenAddress(owner, t.address))];
+  const watched = [
+    owner,
+    ...chain.tokens.map((t) =>
+      associatedTokenAddress(owner, t.address, t.program === 'token-2022' ? TOKEN_2022_PROGRAM : TOKEN_PROGRAM),
+    ),
+  ];
   const lists = await Promise.all(watched.map((a) => client.getSignatures(a, SOLANA_SIGNATURES)));
   const seen = new Set(state.seen?.solana ?? []);
   const fresh = [...new Set(lists.flat().filter((s) => !s.err).map((s) => s.signature))].filter((s) => !seen.has(s));
@@ -153,7 +141,7 @@ async function syncEvm(chain: ChainConfig, owner: string, state: ActivityState):
   const tokens = chain.tokens.map((t) => t.address);
   const raw: { token: string; from: string; to: string; value: bigint; hash: string; block: number }[] = [];
   let cursor = prevCursor ?? from - 1;
-  // No tokens to watch (Cronos, Sepolia): an empty address list would match every contract's logs.
+  // No tokens to watch (HyperEVM, Sepolia): an empty address list would match every contract's logs.
   if (!tokens.length) cursor = Math.max(cursor, latest);
   for (let start = from; tokens.length && start <= latest; start += LOG_CHUNK) {
     const end = Math.min(latest, start + LOG_CHUNK - 1);
@@ -206,9 +194,7 @@ async function checkPending(chain: ChainConfig, item: ActivityItem): Promise<Act
   const status =
     chain.kind === 'bitcoin'
       ? await bitcoin(chain).getStatus(item.hash)
-      : chain.kind === 'sui'
-        ? await sui(chain).getStatus(item.hash)
-        : chain.kind === 'solana'
+      : chain.kind === 'solana'
         ? await solana(chain).getStatus(item.hash)
         : await evm.getProvider(chain).getTransactionReceipt(item.hash).then((r) =>
         r == null ? 'pending' : r.status === 1 ? 'confirmed' : 'failed',
@@ -238,15 +224,13 @@ async function doSync(mode: NetworkMode, addresses: WatchedAddresses): Promise<S
       // Found coins are watched like the coins Pearl Wallet ships with.
       const chain = { ...getChain(mode, id), tokens: tokensFor(mode, id) };
       const owner =
-        id === 'bitcoin' ? addresses.bitcoin : id === 'solana' ? addresses.solana : id === 'sui' ? addresses.sui : addresses.evm;
+        id === 'bitcoin' ? addresses.bitcoin : id === 'solana' ? addresses.solana : addresses.evm;
       if (!owner) return [id, null];
       try {
         const result =
           chain.kind === 'bitcoin'
             ? await syncBitcoin(chain, owner)
-            : chain.kind === 'sui'
-              ? await syncSui(chain, owner)
-              : chain.kind === 'solana'
+            : chain.kind === 'solana'
               ? await syncSolana(chain, owner, state)
               : await syncEvm(chain, owner, state);
         return [id, result];

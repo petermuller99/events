@@ -54,13 +54,13 @@ describe('when CoinGecko is busy', () => {
       urls.push(url);
       if (url.includes('coingecko')) return { ok: false, status: 429, json: async () => ({}) };
       const sym = /prices\/(\w+)-USD/.exec(url)![1];
-      const amounts: Record<string, string> = { BTC: '64213.50', ETH: '3456.78', BNB: '612.5', CRO: '0.04451', SOL: '142.35', SUI: '0.7336' };
+      const amounts: Record<string, string> = { BTC: '64213.50', ETH: '3456.78', BNB: '612.5', HYPE: '24.15', SOL: '142.35' };
       return { ok: true, status: 200, json: async () => ({ data: { amount: amounts[sym] } }) };
     }) as unknown as typeof fetch;
     const prices = await fetchNativePrices();
     expect(prices.solana).toBe(toMicros(142.35));
-    expect(prices.cronos).toBe(toMicros(0.04451));
-    expect(Object.keys(prices).sort()).toEqual(['bitcoin', 'bsc', 'cronos', 'ethereum', 'solana', 'sui']);
+    expect(prices.hyperevm).toBe(toMicros(24.15));
+    expect(Object.keys(prices).sort()).toEqual(['bitcoin', 'bsc', 'ethereum', 'hyperevm', 'solana']);
     expect(priceStatus()).toMatchObject({ source: 'Coinbase', stale: false });
     expect(urls.some((u) => u.startsWith('https://api.coinbase.com/v2/prices/SOL-USD/spot'))).toBe(true);
   });

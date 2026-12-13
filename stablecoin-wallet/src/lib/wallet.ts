@@ -3,6 +3,7 @@ import {
   CHAIN_IDS,
   getChain,
   type ChainConfig,
+  isStableAssetId,
   tokenAssetId,
   type AssetId,
   type ChainId,
@@ -35,20 +36,11 @@ import {
   SIGNATURE_FEE,
   signTransaction as signSolanaTransaction,
   SolanaClient,
+  TOKEN_2022_PROGRAM,
+  TOKEN_PROGRAM,
   transferSolInstruction,
   transferTokenInstruction,
 } from './solana';
-import {
-  encodeSuiTransfer,
-  isSuiAddress,
-  pickGasCoins,
-  signSuiTransaction,
-  SUI_MAX_GAS_PRICE,
-  SuiClient,
-  suiDigest,
-  suiGasBudget,
-  type SuiSource,
-} from './sui';
 import { isValidTronAddress } from './tron-address';
 
 // Chain-agnostic API used by the screens. Everything below dispatches to the
@@ -65,11 +57,27 @@ export interface Asset {
   contract?: string;
   /** Set for coins found in the wallet by themselves. */
   found?: FoundMeta;
+  /** Growth coins Pearl Wallet ships with (PUMP, LIT): CoinGecko id, project and how it earns. */
+  priceId?: string;
+  project?: string;
+  about?: string;
+  /** Solana: the token program, when it's Token-2022. */
+  program?: 'token-2022';
 }
 
 /** USDT and USDC: shown and typed in dollars. */
-export function isStable(asset: Pick<Asset, 'contract' | 'found'>): boolean {
-  return !!asset.contract && !asset.found;
+export function isStable(asset: Pick<Asset, 'id' | 'contract' | 'found'>): boolean {
+  return !!asset.contract && !asset.found && isStableAssetId(asset.id);
+}
+
+/** CoinGecko id for a token's price (found coins and growth coins), if it has one. */
+export function priceIdOf(asset: Pick<Asset, 'found' | 'priceId'>): string | undefined {
+  return asset.found?.coingeckoId ?? asset.priceId;
+}
+
+/** The Solana token program a token lives under. */
+export function tokenProgramOf(asset: Pick<Asset, 'program'>): string {
+  return asset.program === 'token-2022' ? TOKEN_2022_PROGRAM : TOKEN_PROGRAM;
 }
 
 export interface ChainBalances {
@@ -80,7 +88,7 @@ export interface ChainBalances {
 }
 
 function accountFor(keys: WalletKeys, chain: ChainId) {
-  return chain === 'solana' ? keys.solana : chain === 'sui' ? keys.sui : keys.evm;
+  return chain === 'solana' ? keys.solana : keys.evm;
 }
 
 /** This wallet's address on a network. Bitcoin's differs between real and test money. */
@@ -132,6 +140,10 @@ export function listAssets(mode: NetworkMode, chainId: ChainId): Asset[] {
       decimals: t.decimals,
       contract: t.address,
       found: t.found,
+      priceId: t.priceId,
+      project: t.project,
+      about: t.about,
+      program: t.program,
     })),
     { chain: chainId, id: 'native' as const, symbol: chain.nativeSymbol, decimals: chain.nativeDecimals },
   ];
@@ -139,13 +151,6 @@ export function listAssets(mode: NetworkMode, chainId: ChainId): Asset[] {
 
 export function findAsset(mode: NetworkMode, chainId: ChainId, id: AssetId): Asset | undefined {
   return listAssets(mode, chainId).find((a) => a.id === id);
-}
-
-const suiClients = new Map<string, SuiClient>();
-export function suiClient(chain: ChainConfig): SuiClient {
-  let client = suiClients.get(chain.rpcUrl);
-  if (!client) suiClients.set(chain.rpcUrl, (client = new SuiClient(chain.rpcUrl)));
-  return client;
 }
 
 const solanaClients = new Map<string, SolanaClient>();
@@ -179,10 +184,11 @@ async function getBalance(chain: ChainConfig, asset: Asset, owner: string): Prom
   await verifyDecimals(chain, asset);
   if (chain.kind === 'solana') {
     const client = solanaClient(chain);
-    return asset.contract ? client.getTokenBalance(owner, asset.contract) : client.getSolBalance(owner);
+    return asset.contract
+      ? client.getTokenBalance(owner, asset.contract, tokenProgramOf(asset))
+      : client.getSolBalance(owner);
   }
   if (chain.kind === 'bitcoin') return bitcoinClient(chain).getBalance(owner);
-  if (chain.kind === 'sui') return suiClient(chain).getBalance(owner);
   return asset.contract
     ? evm.getTokenBalance(chain, asset.contract, owner)
     : evm.getNativeBalance(chain, owner);
@@ -221,7 +227,6 @@ export function fetchAllBalances(mode: NetworkMode, keys: WalletKeys): Promise<C
 export function normalizeRecipient(chainId: ChainId, to: string): string {
   const value = to.trim();
   if (chainId === 'bitcoin' && /^(bc1|tb1)/i.test(value)) return value.toLowerCase();
-  if (chainId === 'sui' && isSuiAddress(value)) return value.toLowerCase();
   return value;
 }
 
@@ -251,16 +256,6 @@ export function validateRecipient(
   if (checkBitcoinAddress(value, 'mainnet') !== 'invalid' || checkBitcoinAddress(value, 'testnet') !== 'invalid') {
     return 'This is a Bitcoin address. Choose the Bitcoin network instead.';
   }
-  // Sui and Ethereum-style addresses both start with 0x; Sui's are 64 hex digits, not 40.
-  if (chainId === 'sui') {
-    if (/^0x[0-9a-fA-F]{40}$/.test(value)) return 'This is an Ethereum/BNB/Cronos address. Choose that network instead.';
-    if (!value.startsWith('0x') && checkSolanaAddress(value) === 'ok') {
-      return 'This is a Solana address. Choose the Solana network instead.';
-    }
-    if (!isSuiAddress(value)) return 'Not a valid Sui address (0x and 64 letters/numbers)';
-    return ownAddress && value === ownAddress.toLowerCase() ? 'This is your own address' : null;
-  }
-  if (isSuiAddress(value)) return 'This is a Sui address. Choose the Sui network instead.';
   if (chainId === 'solana') {
     if (value.startsWith('0x')) return 'This is an Ethereum/BSC address. Choose that network instead.';
     const check = checkSolanaAddress(value);
@@ -307,8 +302,6 @@ export interface FeeQuote {
   evmQuote?: evm.EvmFeeQuote;
   /** Bitcoin: the coins to spend and outputs, checked again before signing. */
   bitcoinPlan?: BitcoinPlan;
-  /** Sui: where the SUI comes from and the exact fee price and cap that get signed. */
-  suiPlan?: { source: SuiSource; gasPrice: bigint; gasBudget: bigint };
   /** For "Max": the exact amount that will be sent, worked out with this fee. */
   amount?: bigint;
 }
@@ -342,8 +335,6 @@ export async function quoteTransfer(
     }
     return { fee, isMaximum: false, nativeBalance, nativeRequired: fee + req.amount, notes, bitcoinPlan: plan };
   }
-
-  if (chain.kind === 'sui') return quoteSui(chain, from, req);
 
   if (chain.kind === 'evm') {
     const [evmQuote, nativeBalance] = await Promise.all([
@@ -389,8 +380,6 @@ async function quoteMax(
     return { fee, isMaximum: false, nativeBalance: amount + fee, nativeRequired: amount + fee, notes, bitcoinPlan: plan, amount };
   }
 
-  if (chain.kind === 'sui') return quoteSui(chain, from, req, true);
-
   if (chain.kind === 'evm') {
     // Work out the fee for a plain transfer, then send the rest. The fee is the most
     // that can be charged; whatever isn't used stays in the wallet.
@@ -419,54 +408,6 @@ async function quoteMax(
   return { ...quote, notes: [MAX_NOTE, ...quote.notes], amount };
 }
 
-function randomU32(): number {
-  const a = new Uint32Array(1);
-  globalThis.crypto.getRandomValues(a);
-  return a[0];
-}
-
-async function quoteSui(chain: ChainConfig, from: string, req: TransferRequest, max = false): Promise<FeeQuote> {
-  const client = suiClient(chain);
-  const [balances, network] = await Promise.all([client.getBalances(from), client.getNetwork()]);
-  if (network.gasPrice <= 0n || network.gasPrice > SUI_MAX_GAS_PRICE) {
-    throw new Error('Sui network fees look unusual right now. Try again later.');
-  }
-  const gasBudget = suiGasBudget(network.gasPrice);
-  // Max: the larger of the two places SUI is held, minus the fee cap.
-  const amount = max
-    ? (balances.coins >= balances.addressBalance ? balances.coins : balances.addressBalance) - gasBudget
-    : req.amount;
-  if (amount <= 0n) throw new Error('Not enough SUI to cover the network fee');
-  const needed = amount + gasBudget;
-  let source: SuiSource;
-  // Pay from coin objects when they cover it, otherwise from the address balance.
-  if (balances.coins >= needed) {
-    source = { kind: 'coins', gasCoins: pickGasCoins(await client.getCoins(from), amount, gasBudget) };
-  } else if (balances.addressBalance >= needed) {
-    source = { kind: 'address-balance', epoch: network.epoch, chain: network.chain, nonce: randomU32() };
-  } else if (balances.total >= needed) {
-    throw new Error('Your SUI is held in two parts on Sui and neither covers this. Send a little less.');
-  } else {
-    throw new Error('Not enough SUI to send this amount and pay the fee');
-  }
-  const notes = max
-    ? [
-        balances.coins > 0n && balances.addressBalance > 0n
-          ? 'Sends the larger of the two parts your SUI is held in, minus the network fee. Unused fee stays in your wallet.'
-          : 'Sends everything you have, minus the network fee (at most 0.01 SUI). Unused fee stays in your wallet.',
-      ]
-    : [];
-  return {
-    fee: gasBudget,
-    isMaximum: true,
-    nativeBalance: balances.total,
-    nativeRequired: needed,
-    notes,
-    suiPlan: { source, gasPrice: network.gasPrice, gasBudget },
-    ...(max ? { amount } : {}),
-  };
-}
-
 async function quoteSolana(chain: ChainConfig, from: string, to: string, req: TransferRequest): Promise<FeeQuote> {
   const client = solanaClient(chain);
   const nativeBalance = await client.getSolBalance(from);
@@ -474,8 +415,9 @@ async function quoteSolana(chain: ChainConfig, from: string, to: string, req: Tr
   let setupFee = 0n;
   if (req.asset.contract) {
     // The recipient needs a token account for this coin; the sender pays to create it once.
-    if (!(await client.accountExists(associatedTokenAddress(to, req.asset.contract)))) {
-      setupFee = await client.getTokenAccountRent();
+    const program = tokenProgramOf(req.asset);
+    if (!(await client.accountExists(associatedTokenAddress(to, req.asset.contract, program)))) {
+      setupFee = await client.getTokenAccountRent(program);
       fee += setupFee;
     }
     return { fee, isMaximum: false, nativeBalance, nativeRequired: fee, notes: [], setupFee };
@@ -496,16 +438,18 @@ async function sendSolana(chain: ChainConfig, from: string, privateKey: string, 
   const instructions = [...priorityFeeInstructions()];
   if (req.asset.contract) {
     const mint = req.asset.contract;
+    const program = tokenProgramOf(req.asset);
     // CreateIdempotent does nothing if the recipient's token account already exists.
     instructions.push(
-      createTokenAccountInstruction(from, to, mint),
+      createTokenAccountInstruction(from, to, mint, program),
       transferTokenInstruction(
-        associatedTokenAddress(from, mint),
+        associatedTokenAddress(from, mint, program),
         mint,
-        associatedTokenAddress(to, mint),
+        associatedTokenAddress(to, mint, program),
         from,
         req.amount,
         req.asset.decimals,
+        program,
       ),
     );
   } else {
@@ -540,15 +484,6 @@ export async function sendTransfer(
   }
   const privateKey = privateKeyFor(keys, req.asset.chain);
   let hash: string;
-
-  if (chain.kind === 'sui') {
-    if (!quote.suiPlan) throw new Error('Missing fee quote');
-    const bytes = encodeSuiTransfer({ sender: from, recipient: to, amount: req.amount, ...quote.suiPlan });
-    await suiClient(chain).execute(bytes, signSuiTransaction(bytes, privateKey));
-    // Track the digest of what we signed, not whatever the server answers.
-    const digest = suiDigest(bytes);
-    return { hash: digest, explorerUrl: chain.explorerTxUrl(digest) };
-  }
 
   if (chain.kind === 'evm') {
     if (!quote.evmQuote) throw new Error('Missing fee quote');

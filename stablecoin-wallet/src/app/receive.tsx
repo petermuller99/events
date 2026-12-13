@@ -80,14 +80,14 @@ export default function Receive() {
       {chain.kind === 'bitcoin' ? (
         <Body muted>The same 12 words open this address in BlueWallet or Trust Wallet.</Body>
       ) : null}
-      {chain.kind === 'sui' ? (
-        <Body muted>
-          This Sui address is different from Pearl’s Ethereum one, even though both start with 0x. The same 12 words
-          open it in Slush or Phantom.
-        </Body>
+      {chain.id === 'hyperevm' ? (
+        <Banner tone="danger">
+          Only send HYPE on HyperEVM to this address. HYPE in a Hyperliquid exchange account (spot or trading) has to be
+          moved to HyperEVM first: Pearl Wallet can’t see it there.
+        </Banner>
       ) : null}
       {chain.kind === 'evm' ? (
-        <Body muted>This same address is also Pearl’s address on Ethereum, BNB Chain and Cronos.</Body>
+        <Body muted>This same address is also Pearl’s address on Ethereum, BNB Chain and Hyperliquid (HyperEVM).</Body>
       ) : null}
       {mode === 'mainnet' ? (
         <View style={st.gift}>

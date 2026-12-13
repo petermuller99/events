@@ -18,6 +18,7 @@ import {
   encodeAddress,
   priorityFeeInstructions,
   signTransaction,
+  TOKEN_2022_PROGRAM,
   SolanaClient,
   transferSolInstruction,
   transferTokenInstruction,
@@ -58,6 +59,24 @@ describe('Solana keys', () => {
       new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'),
     );
     expect(associatedTokenAddress(me.address, USDC)).toBe(ref.toBase58());
+  });
+
+  it('finds Token-2022 accounts (PUMP) the same way as web3.js', () => {
+    const PUMP = 'pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn';
+    const [ref] = PublicKey.findProgramAddressSync(
+      [new PublicKey(me.address).toBuffer(), new PublicKey(TOKEN_2022_PROGRAM).toBuffer(), new PublicKey(PUMP).toBuffer()],
+      new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'),
+    );
+    expect(associatedTokenAddress(me.address, PUMP, TOKEN_2022_PROGRAM)).toBe(ref.toBase58());
+    // A different account from a classic token's, so the program must not be mixed up.
+    expect(associatedTokenAddress(me.address, PUMP)).not.toBe(ref.toBase58());
+    // Creating and transferring go to the Token-2022 program.
+    const create = createTokenAccountInstruction(me.address, other, PUMP, TOKEN_2022_PROGRAM);
+    expect(create.keys[5].pubkey).toBe(TOKEN_2022_PROGRAM);
+    expect(create.keys[1].pubkey).toBe(associatedTokenAddress(other, PUMP, TOKEN_2022_PROGRAM));
+    const send = transferTokenInstruction(ref.toBase58(), PUMP, create.keys[1].pubkey, me.address, 5n, 6, TOKEN_2022_PROGRAM);
+    expect(send.programId).toBe(TOKEN_2022_PROGRAM);
+    expect(Array.from(send.data)).toEqual([12, 5, 0, 0, 0, 0, 0, 0, 0, 6]);
   });
 });
 

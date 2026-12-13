@@ -2,7 +2,7 @@ import { getAddress } from 'ethers';
 import { formatAmount, formatDollars, parseAmount, toInputAmount } from '../src/lib/amount';
 import { CHAINS, CHAIN_IDS } from '../src/lib/config';
 import { decodeAddress } from '../src/lib/solana';
-import { listAssets, normalizeRecipient, validateRecipient } from '../src/lib/wallet';
+import { isStable, listAssets, normalizeRecipient, validateRecipient } from '../src/lib/wallet';
 
 describe('token config', () => {
   for (const mode of ['mainnet', 'testnet'] as const) {
@@ -20,16 +20,27 @@ describe('token config', () => {
   it('lists tokens before the native coin', () => {
     expect(listAssets('mainnet', 'bsc').map((a) => a.symbol)).toEqual(['USDT', 'BNB']);
     expect(listAssets('mainnet', 'bitcoin').map((a) => a.symbol)).toEqual(['BTC']);
-    expect(listAssets('mainnet', 'solana').map((a) => a.symbol)).toEqual(['USDT', 'SOL']);
-    expect(listAssets('mainnet', 'ethereum').map((a) => a.symbol)).toEqual(['USDT', 'ETH']);
-    expect(listAssets('mainnet', 'cronos').map((a) => a.symbol)).toEqual(['CRO']);
-    expect(listAssets('mainnet', 'sui').map((a) => a.symbol)).toEqual(['SUI']);
+    expect(listAssets('mainnet', 'solana').map((a) => a.symbol)).toEqual(['USDT', 'PUMP', 'SOL']);
+    expect(listAssets('mainnet', 'ethereum').map((a) => a.symbol)).toEqual(['LIT', 'ETH']);
+    expect(listAssets('mainnet', 'hyperevm').map((a) => a.symbol)).toEqual(['HYPE']);
   });
 
-  it('configures Cronos as an EVM network and Sui as its own kind', () => {
-    expect(CHAINS.mainnet.cronos).toMatchObject({ kind: 'evm', chainId: 25, nativeDecimals: 18 });
-    expect(CHAINS.testnet.cronos).toMatchObject({ kind: 'evm', chainId: 338 });
-    expect(CHAINS.mainnet.sui).toMatchObject({ kind: 'sui', nativeSymbol: 'SUI', nativeDecimals: 9 });
+  it('configures HyperEVM, PUMP and LIT as confirmed from CoinGecko and the networks', () => {
+    expect(CHAINS.mainnet.hyperevm).toMatchObject({ kind: 'evm', chainId: 999, nativeSymbol: 'HYPE', nativeDecimals: 18 });
+    expect(CHAINS.testnet.hyperevm).toMatchObject({ kind: 'evm', chainId: 998 });
+    const pump = listAssets('mainnet', 'solana').find((a) => a.symbol === 'PUMP')!;
+    expect(pump).toMatchObject({
+      contract: 'pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn',
+      decimals: 6,
+      program: 'token-2022',
+      priceId: 'pump-fun',
+    });
+    const lit = listAssets('mainnet', 'ethereum').find((a) => a.symbol === 'LIT')!;
+    expect(lit).toMatchObject({ contract: '0x232CE3bd40fCd6f80f3d55A522d03f25Df784Ee2', decimals: 18, priceId: 'lighter' });
+    // Growth coins are priced, not counted as dollars.
+    expect(isStable(pump)).toBe(false);
+    expect(isStable(lit)).toBe(false);
+    expect(isStable(listAssets('mainnet', 'bsc')[0])).toBe(true);
   });
 
 });
@@ -41,7 +52,7 @@ describe('validateRecipient', () => {
   it('accepts valid addresses for each chain', () => {
     expect(validateRecipient('ethereum', evmAddr)).toBeNull();
     expect(validateRecipient('bsc', evmAddr.toLowerCase())).toBeNull();
-    expect(validateRecipient('cronos', evmAddr)).toBeNull();
+    expect(validateRecipient('hyperevm', evmAddr)).toBeNull();
   });
 
   it('blocks sending to the wrong network', () => {
@@ -79,20 +90,6 @@ describe('validateRecipient', () => {
     expect(validateRecipient('bitcoin', btc.toUpperCase())).toBeNull();
     expect(validateRecipient('bitcoin', btc.toUpperCase(), btc)).toMatch(/own address/);
     expect(normalizeRecipient('bitcoin', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toBe('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');
-  });
-
-  it('keeps Sui and Ethereum-style addresses apart, though both start with 0x', () => {
-    const sui = '0x5e93a736d04fbb25737aa40bee40171ef79f65fae833749e3c089fe7cc2161f1';
-    expect(validateRecipient('sui', sui)).toBeNull();
-    expect(validateRecipient('sui', sui.toUpperCase().replace('0X', '0x'))).toBeNull();
-    expect(normalizeRecipient('sui', ` ${sui.toUpperCase().replace('0X', '0x')} `)).toBe(sui);
-    expect(validateRecipient('sui', evmAddr)).toMatch(/Ethereum\/BNB\/Cronos/);
-    expect(validateRecipient('sui', sui.slice(0, -2))).toMatch(/Not a valid Sui address/);
-    expect(validateRecipient('sui', '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM')).toMatch(/Solana address/);
-    expect(validateRecipient('sui', sui, sui)).toMatch(/own address/);
-    for (const chain of ['ethereum', 'bsc', 'cronos', 'solana'] as const) {
-      expect(validateRecipient(chain, sui)).toMatch(/Sui address/);
-    }
   });
 
   it('flags the wallet sending to itself', () => {

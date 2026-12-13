@@ -31,16 +31,16 @@ const LIST_EVERY_MS = 7 * 86_400_000;
 export const PLATFORMS: Partial<Record<ChainId, string>> = {
   ethereum: 'ethereum',
   bsc: 'binance-smart-chain',
-  cronos: 'cronos',
+  hyperevm: 'hyperevm',
   solana: 'solana',
 };
 const FOUND_CHAINS = Object.keys(PLATFORMS) as ChainId[];
 
-/** Multicall3: the same address on Ethereum, BNB Chain, Cronos and most EVM networks. */
+/** Multicall3: the same address on Ethereum, BNB Chain, HyperEVM and most EVM networks. */
 export const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
 /** Symbols a found coin may not use: it would pose as a coin Pearl Wallet already shows. */
-const PROTECTED = ['USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL', 'CORE'];
+const PROTECTED = ['USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'PUMP', 'LIT'];
 const LINKY = /(https?:|www\.|\.(com|xyz|io|net|org|app|site|top|vip|cc|me|gg|link|online|club|fun|pro)\b|t\.me|claim|airdrop|reward|visit|voucher|gift|bonus|free)/i;
 
 export type HiddenReason =

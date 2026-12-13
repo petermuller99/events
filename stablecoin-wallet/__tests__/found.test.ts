@@ -59,13 +59,13 @@ describe('found coin rules', () => {
     const list = parseCoinList([
       { id: 'lab', symbol: 'lab', platforms: { 'binance-smart-chain': '0xABCDEF0000000000000000000000000000000001' } },
       { id: 'jup', symbol: 'jup', platforms: { solana: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' } },
-      { id: 'cronos-thing', platforms: { cronos: '0x00000000000000000000000000000000000000c0' } },
+      { id: 'hyperevm-thing', platforms: { hyperevm: '0x00000000000000000000000000000000000000c0' } },
       { id: 'no-platforms' },
       'junk',
     ]);
     expect(list.bsc).toEqual({ '0xabcdef0000000000000000000000000000000001': 'lab' });
     expect(list.solana).toEqual({ JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: 'jup' });
-    expect(list.cronos).toEqual({ '0x00000000000000000000000000000000000000c0': 'cronos-thing' });
+    expect(list.hyperevm).toEqual({ '0x00000000000000000000000000000000000000c0': 'hyperevm-thing' });
   });
 
   it('reads market data and trims names', () => {

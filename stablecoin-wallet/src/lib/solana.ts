@@ -10,6 +10,8 @@ export const SOLANA_PATH = "m/44'/501'/0'/0'"; // Phantom / Solflare default acc
 
 export const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+/** The newer token program (Token-2022), used by e.g. PUMP. Same instructions for plain transfers. */
+export const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 export const ASSOCIATED_TOKEN_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111';
 
@@ -96,9 +98,9 @@ function findProgramAddress(seeds: Uint8Array[], programId: string): string {
 }
 
 /** The standard token account that holds `mint` for `owner`. */
-export function associatedTokenAddress(owner: string, mint: string): string {
+export function associatedTokenAddress(owner: string, mint: string, program: string = TOKEN_PROGRAM): string {
   return findProgramAddress(
-    [decodeAddress(owner)!, decodeAddress(TOKEN_PROGRAM)!, decodeAddress(mint)!],
+    [decodeAddress(owner)!, decodeAddress(program)!, decodeAddress(mint)!],
     ASSOCIATED_TOKEN_PROGRAM,
   );
 }
@@ -164,10 +166,11 @@ export function transferTokenInstruction(
   owner: string,
   amount: bigint,
   decimals: number,
+  program: string = TOKEN_PROGRAM,
 ): Instruction {
   // TransferChecked (12): the token program also checks mint and decimals.
   return {
-    programId: TOKEN_PROGRAM,
+    programId: program,
     keys: [
       { pubkey: source, isSigner: false, isWritable: true },
       { pubkey: mint, isSigner: false, isWritable: false },
@@ -179,16 +182,21 @@ export function transferTokenInstruction(
 }
 
 /** Creates the recipient's token account if it doesn't exist yet (no-op if it does). */
-export function createTokenAccountInstruction(payer: string, owner: string, mint: string): Instruction {
+export function createTokenAccountInstruction(
+  payer: string,
+  owner: string,
+  mint: string,
+  program: string = TOKEN_PROGRAM,
+): Instruction {
   return {
     programId: ASSOCIATED_TOKEN_PROGRAM,
     keys: [
       { pubkey: payer, isSigner: true, isWritable: true },
-      { pubkey: associatedTokenAddress(owner, mint), isSigner: false, isWritable: true },
+      { pubkey: associatedTokenAddress(owner, mint, program), isSigner: false, isWritable: true },
       { pubkey: owner, isSigner: false, isWritable: false },
       { pubkey: mint, isSigner: false, isWritable: false },
       { pubkey: SYSTEM_PROGRAM, isSigner: false, isWritable: false },
-      { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false },
+      { pubkey: program, isSigner: false, isWritable: false },
     ],
     data: new Uint8Array([1]), // CreateIdempotent
   };
@@ -322,12 +330,12 @@ export class SolanaClient {
   }
 
   /** Sum of all of `owner`'s token accounts for `mint`. */
-  async getTokenBalance(owner: string, mint: string): Promise<bigint> {
+  async getTokenBalance(owner: string, mint: string, program: string = TOKEN_PROGRAM): Promise<bigint> {
     // Filter by token program, not by mint: the public mainnet node answers "could not
     // find mint" for a USDC mint filter.
     const r = await this.call<{
       value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string } } } } } }[];
-    }>('getTokenAccountsByOwner', [owner, { programId: TOKEN_PROGRAM }, { encoding: 'jsonParsed', commitment: 'confirmed' }]);
+    }>('getTokenAccountsByOwner', [owner, { programId: program }, { encoding: 'jsonParsed', commitment: 'confirmed' }]);
     return r.value
       .filter((a) => a.account.data.parsed.info.mint === mint)
       .reduce((sum, a) => sum + BigInt(a.account.data.parsed.info.tokenAmount.amount), 0n);
@@ -370,8 +378,13 @@ export class SolanaClient {
     return r.value != null;
   }
 
-  async getTokenAccountRent(): Promise<bigint> {
-    return BigInt(await this.call<number>('getMinimumBalanceForRentExemption', [165]));
+  /**
+   * Rent for a new token account. Token-2022 accounts carry extensions (immutable owner,
+   * transfer hook), so they're larger; 200 bytes covers those with room to spare.
+   */
+  async getTokenAccountRent(program: string = TOKEN_PROGRAM): Promise<bigint> {
+    const size = program === TOKEN_PROGRAM ? 165 : 200;
+    return BigInt(await this.call<number>('getMinimumBalanceForRentExemption', [size]));
   }
 
   async getLatestBlockhash(): Promise<string> {

@@ -7,7 +7,6 @@ import { CHAIN_IDS, getChain, type ChainId } from '../lib/config';
 import { EVM_PATH } from '../lib/keys';
 import { BITCOIN_PATH } from '../lib/bitcoin';
 import { SOLANA_PATH } from '../lib/solana';
-import { SUI_PATH } from '../lib/sui';
 import { addressFor } from '../lib/wallet';
 import { useUnlockedWallet } from '../state/WalletContext';
 
@@ -44,11 +43,11 @@ export default function Addresses() {
         })}
       </ListCard>
       <Text style={s.note}>
-        Ethereum, BNB Chain and Cronos share one address. The same secret words restore these in MetaMask, Trust Wallet,
+        Ethereum, BNB Chain and Hyperliquid share one address. The same secret words restore these in MetaMask, Trust Wallet,
         Phantom and BlueWallet.
       </Text>
       <Text style={s.note}>
-        Paths: {BITCOIN_PATH} (Bitcoin) · {EVM_PATH} (Ethereum, BNB Chain, Cronos) · {SUI_PATH} (Sui) · {SOLANA_PATH} (Solana)
+        Paths: {BITCOIN_PATH} (Bitcoin) · {EVM_PATH} (Ethereum, BNB Chain, Hyperliquid) · {SOLANA_PATH} (Solana)
       </Text>
     </Screen>
   );

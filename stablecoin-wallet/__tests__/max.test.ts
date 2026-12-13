@@ -3,7 +3,6 @@ import { HDNodeWallet, Mnemonic } from 'ethers';
 import { deriveBitcoinKey, planSweep, signPlan, sweepVbytes, type Utxo } from '../src/lib/bitcoin';
 import { deriveKeys } from '../src/lib/keys';
 import { PRIORITY_FEE, SIGNATURE_FEE } from '../src/lib/solana';
-import { suiGasBudget } from '../src/lib/sui';
 import { listAssets, quoteTransfer } from '../src/lib/wallet';
 
 // "Max": the most that can be sent once the network fee is taken off, per network.
@@ -89,26 +88,5 @@ describe('quoteTransfer with max', () => {
     });
     expect(q.amount).toBe(1_000_000_000n - SIGNATURE_FEE - PRIORITY_FEE);
     expect(q.amount! + q.fee).toBe(1_000_000_000n);
-  });
-
-  it('Sui: the larger part of the balance minus the fee cap, paid from that part', async () => {
-    global.fetch = jest.fn(async (_url: string, init?: { body?: string }) => {
-      const { query } = JSON.parse(init!.body!);
-      if (query.includes('totalBalance')) {
-        return json({ data: { address: { balance: { totalBalance: '3000000000', coinBalance: '1000000000', addressBalance: '2000000000' } } } });
-      }
-      if (query.includes('chainIdentifier')) {
-        return json({ data: { chainIdentifier: '4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S', epoch: { epochId: 1314, referenceGasPrice: '100' } } });
-      }
-      throw new Error(query);
-    }) as unknown as typeof fetch;
-    const q = await quoteTransfer('mainnet', keys, {
-      asset: native('sui'),
-      to: '0x' + 'ab'.repeat(32),
-      amount: 0n,
-      max: true,
-    });
-    expect(q.amount).toBe(2_000_000_000n - suiGasBudget(100n));
-    expect(q.suiPlan?.source.kind).toBe('address-balance');
   });
 });

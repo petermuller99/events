@@ -7,9 +7,10 @@ import { brandImages, Button, Screen, Text } from '../components/ui';
 import type { ChainId } from '../lib/config';
 
 const NETWORKS: { id: ChainId; name: string }[] = [
-  { id: 'ethereum', name: 'Ethereum' },
+  { id: 'bitcoin', name: 'Bitcoin' },
   { id: 'bsc', name: 'BNB' },
   { id: 'solana', name: 'Solana' },
+  { id: 'hyperevm', name: 'Hyperliquid' },
 ];
 
 function Chip({ logo, label }: { logo: ReactNode; label: string }) {

@@ -1,6 +1,6 @@
-export type ChainId = 'bitcoin' | 'ethereum' | 'bsc' | 'cronos' | 'solana' | 'sui';
+export type ChainId = 'bitcoin' | 'ethereum' | 'bsc' | 'hyperevm' | 'solana';
 export type NetworkMode = 'testnet' | 'mainnet';
-export type TokenSymbol = 'USDT' | 'USDC';
+export type TokenSymbol = 'USDT' | 'USDC' | 'PUMP' | 'LIT';
 /** 'native' for the network's own coin, USDT/USDC, or f:<address> for a found coin. */
 export type AssetId = 'native' | TokenSymbol | `f:${string}`;
 
@@ -20,6 +20,13 @@ export interface TokenConfig {
   decimals: number;
   /** Set for found coins only. */
   found?: FoundMeta;
+  /** Growth coins Pearl Wallet ships with: CoinGecko id for the price and chart. */
+  priceId?: string;
+  /** Growth coins: the project's name and, in a sentence, how it earns. */
+  project?: string;
+  about?: string;
+  /** Solana: the token program, when it's the newer Token-2022. */
+  program?: 'token-2022';
 }
 
 /** Asset id of a token: its symbol for the coins Pearl Wallet ships with, f:<address> for found coins. */
@@ -35,8 +42,8 @@ export function isStableAssetId(id: string): boolean {
 export interface ChainConfig {
   id: ChainId;
   name: string;
-  standard: 'ERC-20' | 'BEP-20' | 'SPL' | 'Bitcoin' | 'Cronos' | 'Sui';
-  kind: 'evm' | 'solana' | 'bitcoin' | 'sui';
+  standard: 'ERC-20' | 'BEP-20' | 'SPL' | 'Bitcoin' | 'HyperEVM';
+  kind: 'evm' | 'solana' | 'bitcoin';
   nativeSymbol: string;
   nativeDecimals: number;
   rpcUrl: string;
@@ -50,7 +57,7 @@ export interface ChainConfig {
   tokens: TokenConfig[];
 }
 
-export const CHAIN_IDS: ChainId[] = ['bitcoin', 'ethereum', 'bsc', 'cronos', 'solana', 'sui'];
+export const CHAIN_IDS: ChainId[] = ['bitcoin', 'ethereum', 'bsc', 'hyperevm', 'solana'];
 
 // Each URL can be overridden at build time, e.g. EXPO_PUBLIC_ETHEREUM_RPC_URL=https://…
 // Expo only inlines EXPO_PUBLIC_* variables written out literally, hence no loop.
@@ -59,10 +66,8 @@ const env = {
   ethereumTestnet: process.env.EXPO_PUBLIC_SEPOLIA_RPC_URL,
   bscMainnet: process.env.EXPO_PUBLIC_BSC_RPC_URL,
   bscTestnet: process.env.EXPO_PUBLIC_BSC_TESTNET_RPC_URL,
-  cronosMainnet: process.env.EXPO_PUBLIC_CRONOS_RPC_URL,
-  cronosTestnet: process.env.EXPO_PUBLIC_CRONOS_TESTNET_RPC_URL,
-  suiMainnet: process.env.EXPO_PUBLIC_SUI_GRAPHQL_URL,
-  suiTestnet: process.env.EXPO_PUBLIC_SUI_TESTNET_GRAPHQL_URL,
+  hyperevmMainnet: process.env.EXPO_PUBLIC_HYPEREVM_RPC_URL,
+  hyperevmTestnet: process.env.EXPO_PUBLIC_HYPEREVM_TESTNET_RPC_URL,
   solanaMainnet: process.env.EXPO_PUBLIC_SOLANA_RPC_URL,
   solanaTestnet: process.env.EXPO_PUBLIC_SOLANA_DEVNET_RPC_URL,
   bitcoinMainnet: process.env.EXPO_PUBLIC_BITCOIN_API_URL,
@@ -97,7 +102,15 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
       explorerTxUrl: (h) => `https://etherscan.io/tx/${h}`,
       explorerAddressUrl: (a) => `https://etherscan.io/address/${a}`,
       tokens: [
-        { symbol: 'USDT', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6 },
+        // Lighter's token (CoinGecko "lighter", Ethereum contract, 18 decimals).
+        {
+          symbol: 'LIT',
+          address: '0x232CE3bd40fCd6f80f3d55A522d03f25Df784Ee2',
+          decimals: 18,
+          priceId: 'lighter',
+          project: 'Lighter',
+          about: 'Lighter is an exchange for trading crypto with leverage. LIT is its token; it earns from the fees traders pay.',
+        },
       ],
     },
     bsc: {
@@ -117,33 +130,20 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
         { symbol: 'USDT', address: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 },
       ],
     },
-    cronos: {
-      id: 'cronos',
-      name: 'Cronos',
-      standard: 'Cronos',
+    hyperevm: {
+      id: 'hyperevm',
+      name: 'Hyperliquid',
+      standard: 'HyperEVM',
       kind: 'evm',
-      nativeSymbol: 'CRO',
+      nativeSymbol: 'HYPE',
       nativeDecimals: 18,
-      rpcUrl: env.cronosMainnet || 'https://evm.cronos.org',
-      chainId: 25,
-      explorerName: 'Cronos Explorer',
-      explorerTxUrl: (h) => `https://explorer.cronos.org/tx/${h}`,
-      explorerAddressUrl: (a) => `https://explorer.cronos.org/address/${a}`,
-      // CRO only: stablecoins on Cronos are bridged copies, not issued by Tether or Circle.
-      tokens: [],
-    },
-    sui: {
-      id: 'sui',
-      name: 'Sui',
-      standard: 'Sui',
-      kind: 'sui',
-      nativeSymbol: 'SUI',
-      nativeDecimals: 9,
-      // Sui's GraphQL service (its public JSON-RPC was switched off in 2026).
-      rpcUrl: env.suiMainnet || 'https://graphql.mainnet.sui.io/graphql',
-      explorerName: 'Suiscan',
-      explorerTxUrl: (h) => `https://suiscan.xyz/mainnet/tx/${h}`,
-      explorerAddressUrl: (a) => `https://suiscan.xyz/mainnet/account/${a}`,
+      // HyperEVM, Hyperliquid's EVM side. HYPE in a Hyperliquid exchange account
+      // (HyperCore) is separate and has to be moved here first.
+      rpcUrl: env.hyperevmMainnet || 'https://rpc.hyperliquid.xyz/evm',
+      chainId: 999,
+      explorerName: 'HyperEVMScan',
+      explorerTxUrl: (h) => `https://hyperevmscan.io/tx/${h}`,
+      explorerAddressUrl: (a) => `https://hyperevmscan.io/address/${a}`,
       tokens: [],
     },
     solana: {
@@ -159,6 +159,17 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
       explorerAddressUrl: (a) => `https://solscan.io/account/${a}`,
       tokens: [
         { symbol: 'USDT', address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', decimals: 6 },
+        // pump.fun's token (CoinGecko "pump-fun"): a Token-2022 mint with no mint or freeze
+        // authority, and a transfer hook that is switched off.
+        {
+          symbol: 'PUMP',
+          address: 'pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn',
+          decimals: 6,
+          program: 'token-2022',
+          priceId: 'pump-fun',
+          project: 'pump.fun',
+          about: 'pump.fun earns fees when people launch and trade coins on it, and uses part of that money to buy PUMP back.',
+        },
       ],
     },
   },
@@ -210,32 +221,19 @@ export const CHAINS: Record<NetworkMode, Record<ChainId, ChainConfig>> = {
         { symbol: 'USDT', address: '0x337610d27c682E347C9cD60BD4b3b107C9d34dDd', decimals: 18 },
       ],
     },
-    cronos: {
-      id: 'cronos',
-      name: 'Cronos Testnet',
-      standard: 'Cronos',
+    hyperevm: {
+      id: 'hyperevm',
+      name: 'Hyperliquid Testnet',
+      standard: 'HyperEVM',
       kind: 'evm',
-      nativeSymbol: 'TCRO',
+      nativeSymbol: 'HYPE',
       nativeDecimals: 18,
-      rpcUrl: env.cronosTestnet || 'https://evm-t3.cronos.org',
-      chainId: 338,
-      explorerName: 'Cronos Explorer',
-      explorerTxUrl: (h) => `https://explorer.cronos.org/testnet/tx/${h}`,
-      explorerAddressUrl: (a) => `https://explorer.cronos.org/testnet/address/${a}`,
-      tokens: [],
-    },
-    sui: {
-      id: 'sui',
-      name: 'Sui Testnet',
-      standard: 'Sui',
-      kind: 'sui',
-      nativeSymbol: 'SUI',
-      nativeDecimals: 9,
-      rpcUrl: env.suiTestnet || 'https://graphql.testnet.sui.io/graphql',
-      explorerName: 'Suiscan',
-      explorerTxUrl: (h) => `https://suiscan.xyz/testnet/tx/${h}`,
-      explorerAddressUrl: (a) => `https://suiscan.xyz/testnet/account/${a}`,
-      faucetUrl: 'https://faucet.sui.io/',
+      rpcUrl: env.hyperevmTestnet || 'https://rpc.hyperliquid-testnet.xyz/evm',
+      chainId: 998,
+      explorerName: 'HyperEVMScan',
+      explorerTxUrl: (h) => `https://testnet.hyperevmscan.io/tx/${h}`,
+      explorerAddressUrl: (a) => `https://testnet.hyperevmscan.io/address/${a}`,
+      faucetUrl: 'https://app.hyperliquid-testnet.xyz/drip',
       tokens: [],
     },
     solana: {

@@ -28,7 +28,7 @@ import {
   type Range,
 } from '../../lib/prices';
 import { checkForUpdate, type UpdateInfo } from '../../lib/updates';
-import { fetchAllBalances, isStable, type ChainBalances } from '../../lib/wallet';
+import { fetchAllBalances, isStable, priceIdOf, type ChainBalances } from '../../lib/wallet';
 import { useActivity } from '../../state/ActivityContext';
 import { useTips } from '../../state/TipsContext';
 import { useUnlockedWallet } from '../../state/WalletContext';
@@ -62,12 +62,13 @@ interface Prices {
 
 /**
  * Dollar value of one coin, scaled to 18 decimals so coins can be added up. Stablecoins
- * count as $1; fee coins (BTC, ETH, BNB, CRO, SOL, SUI) and found coins use the current
+ * count as $1; fee coins (BTC, ETH, BNB, HYPE, SOL) and found coins use the current
  * price, or null without one.
  */
 function coinValue(row: ChainBalances, asset: ChainBalances['assets'][number]['asset'], balance: bigint, prices: Prices): bigint | null {
-  if (asset.found) {
-    const p = prices.coins[asset.found.coingeckoId];
+  const priceId = priceIdOf(asset);
+  if (priceId) {
+    const p = prices.coins[priceId];
     return p ? coinValue18(balance, asset.decimals, p.usd) : null;
   }
   if (asset.contract) return balance * 10n ** BigInt(18 - asset.decimals);
@@ -116,7 +117,8 @@ function clock(at: number): string {
 
 function CoinRow({ coin, prices, last, oldAt }: { coin: Coin; prices: Prices; last: boolean; oldAt?: number }) {
   const { asset, balance, chain, value } = coin;
-  const change = asset.found ? prices.coins[asset.found.coingeckoId]?.change24h : !asset.contract ? change24h(chain.id) : undefined;
+  const priceId = priceIdOf(asset);
+  const change = priceId ? prices.coins[priceId]?.change24h : !asset.contract ? change24h(chain.id) : undefined;
   return (
     <ListRow
       last={last}
@@ -176,7 +178,7 @@ export default function Home() {
     setRefreshing(true);
     await loadFound();
     const [result, latestPrices] = await Promise.all([fetchAllBalances(mode, keys), fetchNativePrices()]);
-    const ids = [...new Set(result.flatMap((r) => r.assets.flatMap((a) => (a.asset.found ? [a.asset.found.coingeckoId] : []))))];
+    const ids = [...new Set(result.flatMap((r) => r.assets.flatMap((a) => (priceIdOf(a.asset) ? [priceIdOf(a.asset)!] : []))))];
     const coinPrices = ids.length ? await fetchCoinPrices(ids) : {};
     // Ignore a slow response from before a network switch.
     if (id === request.current) {
@@ -237,6 +239,8 @@ export default function Home() {
     .filter((c) => counts(c.asset, c.value))
     .sort(byValue);
   const coins = allCoins.filter((c) => !c.asset.found);
+  const savings = coins.filter((c) => isStable(c.asset));
+  const growthCoins = coins.filter((c) => !isStable(c.asset));
   // Prices that couldn't be refreshed are labelled with their time, never shown as "now".
   const status = rows ? priceStatus() : null;
   const oldAt = status?.stale && status.at != null ? status.at : undefined;
@@ -274,7 +278,7 @@ export default function Home() {
           decimals: asset.decimals,
           balance,
           stable: isStable(asset),
-          priceKey: asset.found?.coingeckoId,
+          priceKey: priceIdOf(asset),
         })),
     );
     const now = loadedAt;
@@ -424,13 +428,33 @@ export default function Home() {
         </View>
       ) : null}
 
-      <Text style={s.section}>My coins</Text>
+      <View style={s.foundHeader}>
+        <Text style={s.section}>Savings dollars</Text>
+        <View style={[s.autoTag, { backgroundColor: colors.successBg }]}>
+          <Text style={[s.autoTagText, { color: colors.success }]}>STABLE</Text>
+        </View>
+      </View>
       <ListCard>
-        {coins.length === 0 ? (
+        {savings.length === 0 ? (
           <ListRow title={rows ? 'No coins to show' : 'Loading…'} last />
         ) : (
-          coins.map((c, i) => (
-            <CoinRow key={`${c.chain.id}:${c.asset.id}`} coin={c} prices={prices} last={i === coins.length - 1} oldAt={oldAt} />
+          savings.map((c, i) => (
+            <CoinRow key={`${c.chain.id}:${c.asset.id}`} coin={c} prices={prices} last={i === savings.length - 1} oldAt={oldAt} />
+          ))
+        )}
+      </ListCard>
+      <View style={s.foundHeader}>
+        <Text style={s.section}>Growth coins</Text>
+        <View style={s.autoTag}>
+          <Text style={s.autoTagText}>PRICE MOVES</Text>
+        </View>
+      </View>
+      <ListCard>
+        {growthCoins.length === 0 ? (
+          <ListRow title={rows ? 'No coins to show' : 'Loading…'} last />
+        ) : (
+          growthCoins.map((c, i) => (
+            <CoinRow key={`${c.chain.id}:${c.asset.id}`} coin={c} prices={prices} last={i === growthCoins.length - 1} oldAt={oldAt} />
           ))
         )}
       </ListCard>
@@ -463,7 +487,7 @@ export default function Home() {
         </Banner>
       ))}
       {coins.some((c) => !c.asset.contract && c.value == null && c.balance > 0n) ? (
-        <Text style={s.fee}>Couldn’t get today’s prices, so BTC, ETH, BNB, CRO, SOL and SUI aren’t in your total yet.</Text>
+        <Text style={s.fee}>Couldn’t get today’s prices, so BTC, ETH, BNB, HYPE and SOL aren’t in your total yet.</Text>
       ) : null}
     </Screen>
   );

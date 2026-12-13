@@ -20,7 +20,7 @@ import {
   type PricePoint,
   type Range,
 } from '../lib/prices';
-import { fetchChainBalances, findAsset, isStable, listAssets, type AssetId } from '../lib/wallet';
+import { fetchChainBalances, findAsset, isStable, listAssets, priceIdOf, type AssetId } from '../lib/wallet';
 import { useActivity } from '../state/ActivityContext';
 import { useUnlockedWallet } from '../state/WalletContext';
 
@@ -41,8 +41,7 @@ const LINE_COLORS: Record<string, string> = {
   bitcoin: '#F7931A',
   ethereum: '#627EEA',
   bsc: '#E0A800',
-  cronos: '#1A4FA0',
-  sui: '#4DA2FF',
+  hyperevm: '#2FBF9F',
   solana: '#14B87A',
 };
 
@@ -68,7 +67,7 @@ export default function Coin() {
 
   useEffect(() => {
     let current = true;
-    const coinId = found?.coingeckoId;
+    const coinId = priceIdOf(asset);
     Promise.all([
       fetchChainBalances(mode, keys, chainId),
       fetchNativePrices(),
@@ -83,25 +82,28 @@ export default function Coin() {
     return () => {
       current = false;
     };
-  }, [mode, keys, chainId, asset.id, found?.coingeckoId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, keys, chainId, asset.id, asset.priceId, found?.coingeckoId]);
 
   useEffect(() => {
     if (stable) return;
     let current = true;
-    (found ? fetchCoinHistory(found.coingeckoId, range) : fetchPriceHistory(chainId, range)).then(
+    const coinId = priceIdOf(asset);
+    (coinId ? fetchCoinHistory(coinId, range) : fetchPriceHistory(chainId, range)).then(
       (points) => current && setHistory({ range, points }),
       () => current && setHistory({ range, points: 'error' }),
     );
     return () => {
       current = false;
     };
-  }, [stable, chainId, range, found]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stable, chainId, range, found, asset.priceId]);
 
   const price = prices[chainId];
   const value =
     balance == null
       ? null
-      : found
+      : priceIdOf(asset)
         ? foundPrice
           ? coinValue18(balance, asset.decimals, foundPrice.usd)
           : null
@@ -113,7 +115,7 @@ export default function Coin() {
   const points = history?.range === range ? history.points : null;
   const loaded = Array.isArray(points) && points.length > 1 ? points : null;
   // Today's price, the same one Home and the coin list use.
-  const nowUsd = found ? (foundPrice?.usd ?? null) : price != null ? Number(price) / 1e6 : null;
+  const nowUsd = priceIdOf(asset) ? (foundPrice?.usd ?? null) : price != null ? Number(price) / 1e6 : null;
   // The chart always ends at today's price, so the line and the big number agree.
   const chartPoints: PricePoint[] | null = loaded
     ? nowUsd != null && loadedAt > loaded[loaded.length - 1][0]
@@ -144,7 +146,7 @@ export default function Coin() {
         <View style={{ flex: 1 }}>
           <Text style={s.symbol}>{asset.symbol}</Text>
           <Text style={s.muted} numberOfLines={1}>
-            {found ? `${found.name} · ${chain.name}` : chain.name}
+            {found ? `${found.name} · ${chain.name}` : asset.project ? `${asset.project} · ${chain.name}` : chain.name}
           </Text>
         </View>
       </View>
@@ -180,13 +182,13 @@ export default function Coin() {
                 {scrub ? `since the start of ${RANGE_STARTS[range]}` : RANGE_WORDS[range]}
               </Text>
             ) : null}
-            {!scrub && !found && status.at != null ? (
+            {!scrub && !priceIdOf(asset) && status.at != null ? (
               <Text style={[s.fresh, status.stale && { color: '#B7791F' }]}>
                 {status.stale ? '⏳ ' : '● '}
                 {status.stale ? `Price from ${ago(status.at)} · couldn’t refresh` : `Price updated ${ago(status.at)} · ${status.source}`}
               </Text>
             ) : null}
-            {!scrub && found ? <Text style={s.fresh}>● Price from CoinGecko</Text> : null}
+            {!scrub && priceIdOf(asset) ? <Text style={s.fresh}>● Price from CoinGecko</Text> : null}
           </View>
 
           {chartPoints ? (
@@ -223,6 +225,23 @@ export default function Coin() {
             🐝 Bitcoin’s price goes up and down, sometimes a lot. Great for saving over years, not for spending today.
           </Text>
         </View>
+      ) : null}
+      {asset.about ? (
+        <>
+          <View style={s.earn}>
+            <Text style={s.earnTitle}>💰 How {asset.symbol} earns</Text>
+            <Text style={s.earnText}>{asset.about}</Text>
+          </View>
+          <View style={[s.note, { backgroundColor: '#FFE6C7' }]}>
+            <Text style={s.noteText}>
+              🐝 Earning money doesn’t make it safe: {asset.symbol}’s price can fall a lot, and the project can change how
+              it shares what it earns.
+            </Text>
+          </View>
+          <View style={s.info}>
+            <Row label="Token" value={shortAddress(asset.contract ?? '')} mono />
+          </View>
+        </>
       ) : null}
       {found ? (
         <>
@@ -337,6 +356,17 @@ const s = StyleSheet.create({
   change: { fontSize: 14, fontWeight: '700' },
   fresh: { fontSize: 12, color: colors.muted, marginTop: 2 },
   hint: { fontSize: 12.5, color: colors.muted, textAlign: 'center' },
+  earn: {
+    backgroundColor: '#ECE4FB',
+    borderRadius: 22,
+    borderWidth: 2.5,
+    borderColor: colors.text,
+    borderBottomWidth: 6,
+    padding: 14,
+    gap: 6,
+  },
+  earnTitle: { fontSize: 16, fontWeight: '700' },
+  earnText: { fontSize: 14, lineHeight: 20 },
   info: { backgroundColor: colors.card, borderRadius: 18, borderWidth: 2, borderColor: colors.border, padding: 12, gap: 6 },
   hide: {
     alignItems: 'center',

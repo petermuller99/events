@@ -68,8 +68,8 @@ jobs:
           BITCOIN_LIVE: '1'
         run: npx jest __tests__/bitcoin.live.test.ts
 
-      # And Cronos and Sui: chain ids, fees, Sui's GraphQL reads and CoinGecko ids.
-      - name: Cronos and Sui network check
+      # And HyperEVM, PUMP, LIT and the price services.
+      - name: HyperEVM, PUMP and LIT check
         continue-on-error: true
         env:
           CHAINS_LIVE: '1'
